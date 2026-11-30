@@ -1,21 +1,18 @@
 # Local Music Analysis MVP
 
-> 내 음악 파일을 업로드하면 스템 분리, BPM·조성·코드 분석, MIDI 추출과 오디오 내보내기를 한 작업 공간에서 제공하는 로컬 우선 음악 분석 도구입니다.
+> MP3·WAV를 보컬·드럼 등 6개 스템으로 분리하고 BPM·키·코드를 분석합니다. DAW형 화면에서 스템을 재생하고 편집용 파일로 내보내는 로컬 우선 음악 분석 도구입니다.
 
-**한국어** | [English](#english) | [사용 약관 / Terms of Use](TERMS.md)
+**한국어** | [English](README.en.md) | [사용 약관 / Terms of Use](TERMS.md)
 
-## 제품 소개
+[로컬에서 체험하기](#로컬에서-체험하기) · [시스템 아키텍처](#시스템-아키텍처) · [성능 검증](#성능-검증)
 
-`Local Music Analysis MVP`는 프로듀서, 연주자, 리믹서가 곡의 구성을 빠르게 파악하고 작업용 소스를 준비할 수 있도록 만든 Moises Studio 스타일의 웹 애플리케이션입니다. MP3 또는 WAV 파일을 업로드하면 백엔드의 분석 작업이 진행되고, DAW 분위기의 화면에서 파트별 오디오를 듣고 분석 결과를 확인할 수 있습니다.
+## 프로젝트 소개
 
-핵심은 복잡한 오디오 처리 과정을 한 번의 업로드로 연결한다는 점입니다. 곡을 보컬·드럼·베이스·기타·피아노·기타 파트로 나누고, 템포와 박자 위치, 키와 모드, 코드 진행을 타임라인으로 제공합니다. 필요한 스템을 선택해 믹스 파일이나 개별 파일 묶음으로 내려받을 수도 있습니다.
+프로듀서·연주자·리믹서가 곡의 구조를 파악하고 편곡에 필요한 소스를 준비할 수 있도록 만든 개인 프로젝트입니다. 한 번 업로드하면 파트별 파형과 코드 진행이 같은 타임라인에 표시됩니다. 보컬이나 악기를 따로 듣고, 필요한 스템을 샘플 정렬이 유지되는 WAV·FLAC이나 MIDI 초안으로 가져갈 수 있습니다.
 
-## 이런 작업에 적합합니다
+직접 구현한 부분은 React 멀티트랙 플레이어, Go 작업 큐와 캐시, Python 오디오 처리 파이프라인, Rust 파형·필터 계산입니다. 스템 분리와 음표 추론에는 사전 학습된 Demucs와 Basic Pitch를 사용하고, 음악 특징 추출에는 librosa를 사용합니다.
 
-- 연습·카피 전에 곡의 BPM, 키, 코드 진행을 빠르게 확인할 때
-- 보컬·드럼 등 특정 파트의 소리를 줄이거나 솔로로 들어볼 때
-- 리믹스, 편곡, 연주 연습을 위한 스템 파일을 준비할 때
-- 분석 결과와 MIDI 초안을 출발점으로 DAW 작업을 시작할 때
+**60초 합성 음원의 반복 처리 시간 40.7% 단축** · Apple M5 16GB, MLX Standard, 실제 Basic Pitch MIDI, 캐시 미적중 기준입니다. [측정 조건과 결과](#성능-검증)
 
 ## 주요 기능
 
@@ -31,21 +28,7 @@
 | 저장 공간 최적화 | 분리된 PCM WAV를 보존하고, FLAC·M4A는 다운로드할 때 생성합니다.                            |
 | 안전한 대체 동작 | 분리 실패 시 원인을 표시하고, 원본의 BPM·키·코드 분석은 계속합니다.                                                      |
 
-## 처리 흐름
-
-```text
-MP3/WAV 업로드
-  → 업로드 검증 · 작업 대기열 (Go 또는 FastAPI)
-  → WAV 변환 (FFmpeg)
-  → 6-스템 분리 (Demucs MLX · PyTorch MPS · CPU)
-  → BPM · 키 · 코드 분석 (librosa) 및 스템 파형 계산 (Rust 또는 Python)
-  → MIDI 추출 (Basic Pitch)
-  → PCM WAV 저장 · 브라우저에서 재생/내보내기
-```
-
-Demucs를 실행할 수 없으면 스템 분리 오류가 표시됩니다. 키·코드 또는 MIDI에 대체 결과가 쓰인 경우에는 화면과 API의 `warnings`에서 확인할 수 있습니다.
-
-## 빠른 시작
+## 로컬에서 체험하기
 
 ### 요구 사항
 
@@ -54,15 +37,21 @@ Demucs를 실행할 수 없으면 스템 분리 오류가 표시됩니다. 키·
 - Node.js 20 이상 및 npm
 - `ffmpeg` 권장 — MP3 변환, 오디오 믹스, FLAC·M4A 내보내기에 사용
 
-### 가장 쉬운 실행 방법 (macOS)
+### 전체 기능 시연 (macOS)
 
-프로젝트 최상위에서 아래 파일을 더블 클릭하거나 터미널에서 실행하세요. 필요한 가상환경과 기본 의존성을 준비한 뒤 백엔드와 프론트엔드를 함께 시작합니다.
+프로젝트 최상위에서 실행합니다. 처음 실행할 때 FFmpeg와 선택 분석 패키지 설치, Demucs 모델 준비 안내를 따릅니다. `MUSIC_FAST_UPLOAD=0`은 Basic Pitch 추론을 활성화합니다. [수동 설치 방법](#권장-분석-도구-설치)
 
 ```bash
-./start.command
+MUSIC_ENABLE_DEMUCS=1 MUSIC_FAST_UPLOAD=0 ./start.command
 ```
 
-준비가 끝나면 브라우저에서 `http://localhost:8282`이 열립니다. 실행 중인 터미널을 종료하면 이 스크립트가 시작한 서버도 함께 종료됩니다.
+1. `http://localhost:8282`에서 짧은 MP3·WAV를 업로드하고 **Standard** 품질로 분석합니다.
+2. 여섯 개 스템의 파형과 코드 타임라인이 표시되면 보컬이나 드럼을 솔로로 재생하고, 타임라인을 눌러 원하는 구간으로 이동합니다.
+3. 내보내기에서 **6개 스템 ZIP 다운로드**를 선택합니다. DAW에서 쓸 스템은 WAV 또는 FLAC으로 내보내고, 스템별 `.mid` 파일은 [작업 폴더](#결과물과-저장-위치)에서 확인합니다.
+
+`./start.command`만 실행하면 빠른 모드에서 자리 표시용 MIDI가 생성됩니다. 기본 Render 배포는 BPM·키·코드 분석을 제공하며 Demucs는 비활성화되어 있습니다. [배포 설정](#배포)
+
+런처를 종료하면 이 스크립트가 시작한 서버도 함께 종료됩니다.
 
 ### 수동 실행
 
@@ -110,6 +99,52 @@ backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(g
 2. 분리 상태를 확인합니다. 분리에 실패한 곡은 오류와 BPM·키·코드 분석을 볼 수 있습니다. 스템 재생과 스템 내보내기는 6개 스템이 모두 준비된 곡에서 사용할 수 있습니다.
 3. 내보내기에서 출력 형식을 고른 뒤 **Instrumental 다운로드**, 전체 믹스, 개별 스템 또는 **6개 스템 ZIP 다운로드**를 사용합니다. Instrumental은 보컬을 제외한 5개 스템을 합성합니다. 스템 합이 피크 한도를 넘을 때만 전체에 같은 감쇠를 적용합니다. 내보내기에는 플레이어의 Solo·Mute·Volume·Pan 설정이 적용되지 않습니다.
 4. DAW 편집에는 샘플 정렬을 유지하는 WAV 또는 FLAC을 사용하세요. WAV는 모델이 생성한 24비트 PCM을 그대로 제공하고, FLAC은 같은 PCM 샘플을 압축합니다. AAC로만 저장된 이전 작업은 그대로 변환할 수 있으며 손실된 신호는 복원할 수 없습니다. 이전 작업의 파형은 새로 분리할 때 생성됩니다.
+
+### 문제 해결
+
+| 증상 | 확인 방법 |
+| --- | --- |
+| 스템이 표시되지 않음 | 작업 화면의 분리 오류를 확인하고, Demucs 활성화 여부와 `htdemucs_6s` 모델 설치 상태를 확인합니다. 분리에 실패해도 원본 BPM·키·코드 분석은 계속 시도합니다. |
+| MIDI가 자리 표시용으로 생성됨 | 기존 백엔드를 종료하고 `MUSIC_FAST_UPLOAD=0`으로 다시 실행합니다. 같은 Python 환경에 `basic-pitch`가 설치됐는지 확인합니다. 대체 결과의 이유는 작업 화면과 API의 `warnings`에 표시됩니다. |
+| MP3 업로드 또는 믹스 내보내기 실패 | 백엔드를 실행하는 환경에서 `ffmpeg -version`을 실행해 FFmpeg가 설치되어 있고 PATH에서 찾을 수 있는지 확인합니다. |
+
+## 시스템 아키텍처
+
+아래는 로컬 하이브리드 모드의 구조입니다. 독립 FastAPI 모드에서도 같은 Python 파이프라인과 작업 저장 형식을 사용합니다.
+
+```mermaid
+flowchart TD
+    UI["React / TypeScript multitrack player"] <-->|"Upload, status, playback, export"| API["Go HTTP API / job queue"]
+    API <-->|"Unix socket"| Worker["Python audio worker"]
+    Worker --> FFmpeg["FFmpeg decoding / export"]
+    Worker --> Demucs["Demucs six-stem separation / MLX, MPS, CPU"]
+    Worker --> Librosa["librosa tempo, key, chords"]
+    Worker --> MIDI["Basic Pitch MIDI transcription"]
+    Worker --> Rust["Rust waveform peaks / harmonic filtering"]
+    Worker --> Store["Local storage / analysis JSON, WAV, MIDI"]
+    API <--> Store
+```
+
+| 설계 선택 | 이유와 구현 |
+| --- | --- |
+| Go API + Python 워커 | 스트리밍 업로드, 동시 작업 수 제한, 상태 조회, 오디오 구간 전송을 API에서 처리합니다. 추론과 분석은 기존 오디오·ML 라이브러리를 사용할 수 있도록 Python에 둡니다. |
+| Rust DSP + librosa | 프로파일링에서 시간이 많이 걸린 하모닉 분리의 중앙값 필터와 PCM 파형 피크 계산을 Rust로 처리합니다. STFT, 크로마 등 음악 특징 추출은 librosa를 사용합니다. |
+| 스템별 재생 동기화 | 재생 가능한 첫 스템의 시계를 기준으로 타임라인을 갱신합니다. 작은 오차는 재생 속도로 보정하고, 오차가 75ms를 넘으면 재생 위치를 맞춥니다. 파형 SVG 경로는 파형 데이터나 길이가 바뀔 때만 다시 계산합니다. |
+| 단계별 캐시 | 입력 해시·엔진·모델·품질로 스템을 식별합니다. BPM·키·코드 분석은 별도로 캐시하며, 실제 MIDI는 같은 스템 WAV를 재사용하고 모델 정보와 체크섬이 일치할 때 재사용합니다. |
+
+## 성능 검증
+
+Rust 하모닉 필터, Core ML MIDI 배치 추론, MIDI 캐시를 추가하기 전후를 비교했습니다. Apple M5 16GB에서 같은 합성 MP3를 MLX Standard와 실제 Basic Pitch MIDI 설정으로 처리한 결과입니다. 시간은 업로드부터 완료까지 3회 측정한 중앙값이며, 캐시 미적중은 기존 결과를 삭제한 뒤 다시 실행해 측정했습니다.
+
+| 음원 길이 | 최적화 전 · 캐시 미적중 | 최적화 후 · 캐시 미적중 | 단축률 | 캐시 적중 전 → 후 |
+| --- | ---: | ---: | ---: | ---: |
+| 1분 | 7.84초 | 4.65초 | 40.7% | 2.30 → 0.27초 |
+| 3분 | 17.81초 | 14.89초 | 16.4% | 9.03 → 0.66초 |
+| 5분 | 36.35초 | 29.73초 | 18.2% | 18.88 → 0.94초 |
+
+5분 음원의 캐시 미적중 실행에서 하모닉 필터링은 16.31초에서 1.59초로, Basic Pitch 추론은 6.09초에서 2.45초로 줄었습니다. 최적화 후에도 MIDI 후처리에는 10.76초가 걸렸습니다.
+
+검증 입력의 BPM·키·코드·파형은 일치했고 스템 WAV와 MIDI는 바이트 단위로 일치했습니다. 이 비교의 범위는 합성 음원에서의 처리 시간과 최적화 전후 결과 일치 여부입니다. [실험 조건·첫 실행과 단계별 측정](backend/README.md#hybrid-pipeline-optimization)
 
 ## 결과물과 저장 위치
 
@@ -190,18 +225,6 @@ Apple M5 16GB의 개발 환경에서 프로젝트 디스크 사용량이 **2,243
 
 프론트엔드는 모달과 타임라인을 분리하고, 재생 중 같은 스템의 SVG 파형을 다시 계산하지 않도록 정리했습니다. 1440px·1280px에서 화면 캡처 10쌍이 픽셀 단위로 일치했고, 기준 작업과 스템 WAV·MIDI도 바이트 단위로 일치했습니다. 시작 시간, 60·180·300초 처리 결과와 메모리 교차 측정은 [경량화 검증](backend/README.md#project-footprint-validation)을 참고하세요.
 
-### 이전 하이브리드 최적화 벤치마크
-
-같은 합성 MP3를 MLX Standard 및 실제 Basic Pitch MIDI 설정으로 처리했습니다. 각 조건은 3회 측정한 중앙값이며, 업로드부터 완료까지의 시간입니다. 첫 실행은 가중치가 준비된 새 서버에서 측정했습니다. 반복 실행은 이전 결과를 삭제해 실제 추론을 수행했고, 캐시 적중은 완료 결과를 유지한 뒤 다시 업로드해 측정했습니다.
-
-| 입력 길이 | 첫 실행 | 반복 실행 · 캐시 미적중 | 캐시 적중 |
-| --- | ---: | ---: | ---: |
-| 60초 | 10.85 → 7.07초 | 7.84 → 4.65초 | 2.30 → 0.27초 |
-| 180초 | 21.47 → 15.96초 | 17.81 → 14.89초 | 9.03 → 0.66초 |
-| 300초 | 38.93 → 29.85초 | 36.35 → 29.73초 | 18.88 → 0.94초 |
-
-검증한 입력에서 BPM·키·코드·파형은 일치했고, 스템 WAV와 MIDI는 바이트 단위로 일치했습니다. 단계별 시간, 메모리와 테스트 범위는 [백엔드 벤치마크](backend/README.md#hybrid-pipeline-optimization)를 참고하세요.
-
 ### 이전 엔진 비교 벤치마크
 
 같은 60초 합성 MP3로 테스트했습니다. 전체 처리 시간은 업로드 대기열과 다운로드를 제외하고 WAV 변환부터 결과 저장까지이며, 실제 Basic Pitch 추출을 포함했습니다. 첫 작업은 새 앱 프로세스 기준이며, 가중치와 운영체제의 GPU 캐시가 준비된 상태에서 측정했습니다.
@@ -249,7 +272,7 @@ MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은
 | `MUSIC_JOB_WORKERS` | `1` | Go 백엔드에서 동시에 실행하는 작업 수 |
 | `MUSIC_MAX_PENDING_JOBS` | `8` | 실행 중인 작업을 포함한 최대 대기열 크기 |
 | `MUSIC_APP_DATA_DIR` | `backend/storage` | 업로드 파일과 작업 결과를 저장할 디렉터리입니다.                                                                           |
-| `CORS_ORIGINS`       | localhost만 허용  | 쉼표로 구분한 배포 프론트엔드 origin입니다. 예: `https://example.netlify.app`.                                             |
+| `CORS_ORIGINS`       | localhost만 허용  | 쉼표로 구분한 배포 프론트엔드 origin입니다. 예: `https://your-frontend.example.com`.                                             |
 
 전체 MIDI 추출 모드로 백엔드를 실행하는 예시입니다.
 
@@ -276,11 +299,11 @@ MUSIC_FAST_UPLOAD=0 uvicorn app.main:app --reload --port 8000
 
 ## 배포
 
-기본 배포 구성은 정적 프론트엔드를 Netlify에, 오디오 처리 백엔드를 Render Docker Web Service에 두는 방식입니다.
+예시 배포 구성은 프론트엔드를 원하는 정적 호스팅 서비스에, 오디오 처리 백엔드를 Render Docker Web Service에 두는 방식입니다.
 
 1. Render에서 `render.yaml`을 사용해 `backend/Dockerfile` 기반 서비스를 만듭니다.
-2. Render의 `CORS_ORIGINS`를 실제 Netlify 도메인으로 바꿉니다.
-3. Netlify에 프론트엔드를 배포하고 다음 환경 변수를 설정합니다.
+2. Render의 `CORS_ORIGINS`에 프론트엔드의 실제 origin을 설정합니다.
+3. 선택한 호스팅 서비스에 프론트엔드를 배포하고 다음 빌드 환경 변수를 설정합니다.
 
 ```bash
 VITE_API_BASE=https://your-backend-domain.onrender.com
@@ -311,10 +334,9 @@ frontend/
 └── src/styles.css          # Tailwind CSS v4 및 파형·타임라인 스타일
 start.command               # 로컬 원클릭 실행 스크립트
 render.yaml                 # Render 배포 설정
-netlify.toml                # Netlify 빌드·SPA 라우팅 설정
 ```
 
-프론트엔드는 React 18, TypeScript, Vite와 Tailwind CSS v4를 사용합니다. Tailwind는 Vite 플러그인으로 빌드하고, 파형과 타임라인에는 기존 동적 스타일을 사용합니다. Netlify 프로젝트에 이전 Node.js 버전이 고정돼 있다면 20 이상을 선택하세요.
+프론트엔드는 React 18, TypeScript, Vite와 Tailwind CSS v4를 사용합니다. Tailwind는 Vite 플러그인으로 빌드하고, 파형과 타임라인에는 기존 동적 스타일을 사용합니다. 배포 빌드에는 Node.js 20 이상을 사용하세요.
 
 ## 개인정보 및 사용 시 유의 사항
 
@@ -325,71 +347,4 @@ netlify.toml                # Netlify 빌드·SPA 라우팅 설정
 
 ## 라이선스
 
-프로젝트 코드는 [PolyForm Noncommercial License 1.0.0](LICENSE)에 따라 제공됩니다. 코드를 재배포할 때 라이선스 원문 또는 공식 URL과 `LICENSE`의 `Required Notice:` 문구를 함께 전달하세요. 업로드 음원과 파생 파일의 이용 및 저장 방식은 [사용 약관](TERMS.md)에서 확인할 수 있습니다. 이전 MIT 배포본의 저작권 및 허가 고지는 [LICENSE-LEGACY-MIT](LICENSE-LEGACY-MIT)에 있습니다.
-
----
-
-<a id="english"></a>
-
-## English
-
-### What it is
-
-Local Music Analysis MVP is a local-first, Moises Studio–style music workspace. Upload an MP3 or WAV to separate stems, inspect tempo/key/chords, preview each part in a DAW-like player, generate MIDI starting points, and export mixes or aligned stems for your DAW.
-
-### Highlights
-
-- Six-stem separation with Demucs via Apple MLX, PyTorch MPS, or CPU
-- Local Go API with Rust waveform and harmonic filtering, shared Python inference, and standalone FastAPI
-- Bounded Core ML MIDI batches and validated reuse of MIDI from identical stem WAVs
-- React, TypeScript, and Tailwind CSS v4 through the Vite plugin
-- BPM, beat grid, key/mode, chroma-based chord timeline, and waveform analysis (with librosa installed)
-- Per-stem mute, solo, volume, pan, playback controls, metronome, and local library metadata
-- MIDI extraction with Basic Pitch, or fast placeholder MIDI by default
-- Mix and individually aligned stem ZIP exports
-- Explicit separation failures while tempo, key, and chord analysis can still finish
-
-### Run locally
-
-Requirements: Python 3.11 recommended, Node.js 20+, npm, and optionally `ffmpeg` plus the packages in `backend/requirements-optional.txt`.
-
-```bash
-# Easiest on macOS
-./start.command
-```
-
-For the hybrid backend, install Go 1.24 or later and Rust, then run `MUSIC_BACKEND=hybrid ./start.command`. To select FastAPI explicitly, run `MUSIC_BACKEND=python ./start.command`.
-
-You can also start FastAPI and the frontend in separate terminals.
-
-```bash
-cd backend
-python3.11 -m venv .venv311
-source .venv311/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-```
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open [http://localhost:8282](http://localhost:8282). To enable full Basic Pitch inference, launch the backend with `MUSIC_FAST_UPLOAD=0`.
-
-### Important notes
-
-Install FFmpeg and the optional Python requirements to enable Demucs, librosa, and Basic Pitch. Successful separation stores 24-bit PCM WAV and supports instrumental, mix, and individual or ZIP stem downloads in WAV, FLAC, and M4A. A failed separation leaves the song analysis available and reports the cause in the UI.
-
-See the Korean documentation above for output layout, environment variables, API routes, deployment guidance, data handling, and operational recommendations.
-
-### Footprint and performance
-
-Local checkout disk use fell by 53.2 MiB on an Apple M5 with 16 GB of memory. Removing unused Essentia accounted for 47.2 MiB, and the stripped Go release binary fell from 9.82 to 6.76 MiB. Synthetic benchmark outputs and the verified DAW screens matched the prior revision. See [footprint measurements and the 300-second crossover check](backend/README.md#project-footprint-validation).
-
-In the earlier pipeline benchmark on an Apple M5 with 16 GB, uncached repeat time with MLX Standard and real MIDI dropped from 7.84 to 4.65 s at 60 seconds, from 17.81 to 14.89 s at 180 seconds, and from 36.35 to 29.73 s at 300 seconds. See the [benchmark setup and results](backend/README.md#hybrid-pipeline-optimization).
-
-### License and terms
-
-The project code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). When redistributing the code, include the license text or its official URL and the applicable `Required Notice:` lines from `LICENSE`. See the [Terms of Use](TERMS.md#english) for audio permissions and storage information. The copyright and permission notices for earlier MIT distributions are in [LICENSE-LEGACY-MIT](LICENSE-LEGACY-MIT).
+프로젝트 코드는 [PolyForm Noncommercial License 1.0.0](LICENSE)에 따라 제공됩니다. 코드를 재배포할 때 라이선스 원문 또는 공식 URL과 `LICENSE`의 `Required Notice:` 문구를 함께 전달하세요. 업로드 음원과 파생 파일의 이용 및 저장 방식은 [사용 약관](TERMS.md)에서 확인할 수 있습니다. 이전 MIT 배포본의 저작권 및 허가 고지는 [이전 MIT 고지](licenses/legacy-mit/LICENSE)에 있습니다.

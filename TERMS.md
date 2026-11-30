@@ -6,7 +6,7 @@
 
 프로젝트 코드에는 [PolyForm Noncommercial License 1.0.0](LICENSE)이 적용됩니다. 개인 학습, 연구, 취미 등 비상업적 목적의 사용·수정·배포는 해당 라이선스 조건을 따릅니다. 그 조건이 허용하지 않는 사용에는 권리자의 별도 허가가 필요합니다. 코드를 재배포할 때는 라이선스 원문 또는 공식 URL과 함께 해당 코드의 `Required Notice:`로 시작하는 고지 문구를 전달하세요. 소프트웨어 사용 권한과 배포 조건은 [라이선스 전문](LICENSE)을 따릅니다.
 
-이전 MIT 배포본에 적용되는 저작권과 허가 조건은 [MIT 고지](LICENSE-LEGACY-MIT)를 참고하세요. 라이브러리, 모델 가중치와 기타 제3자 자료에는 각 자료의 라이선스가 적용됩니다.
+이전 MIT 배포본에 적용되는 저작권과 허가 조건은 [이전 MIT 고지](licenses/legacy-mit/LICENSE)를 참고하세요. 라이브러리, 모델 가중치와 기타 제3자 자료에는 각 자료의 라이선스가 적용됩니다.
 
 ## 업로드와 내보내기
 
@@ -22,7 +22,7 @@
 
 The project code is governed by the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification, and distribution are subject to that license. Uses outside its permissions require separate authorization from the rights holder. When redistributing the code, pass along the license text or its official URL and the applicable lines beginning with `Required Notice:`. The [full license](LICENSE) governs the software permissions and distribution conditions.
 
-See the [MIT notice](LICENSE-LEGACY-MIT) for the copyright and permission terms of earlier MIT distributions. Libraries, model weights, and other third-party materials are subject to their respective licenses.
+See the [historical MIT notice](licenses/legacy-mit/LICENSE) for the copyright and permission terms of earlier MIT distributions. Libraries, model weights, and other third-party materials are subject to their respective licenses.
 
 ### Uploads and exports
 

@@ -11,8 +11,6 @@ services:
       mountPath: /app/storage
       sizeGB: 10
     envVars:
-      - key: CORS_ORIGINS
-        value: https://your-netlify-site.netlify.app
       - key: MUSIC_FAST_UPLOAD
         value: "1"
       - key: MUSIC_ENABLE_DEMUCS
