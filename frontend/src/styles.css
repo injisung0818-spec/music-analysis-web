@@ -252,6 +252,10 @@
   height: clamp(38px, 2.1484vw, 55px);
 }
 
+.uiIcon.rewind {
+  transform: scaleX(-1);
+}
+
 .uiIcon.more,
 .uiIcon.plus {
   width: clamp(38px, 2.1094vw, 54px);
@@ -399,10 +403,23 @@
 }
 
 .volumePopover {
-  left: 540px;
-  top: 82px;
+  top: calc(100% + 8px);
+  right: 0;
   grid-template-columns: 1fr auto;
   align-items: center;
+}
+
+.volumeControl {
+  position: relative;
+  z-index: 20;
+  display: inline-flex;
+  flex: none;
+  width: var(--cell-w);
+  height: var(--tool-h);
+}
+
+.volumeControl > .toolButton {
+  border-radius: 0 8px 8px 0;
 }
 
 .volumePopover strong {

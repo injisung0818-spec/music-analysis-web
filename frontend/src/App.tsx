@@ -778,7 +778,24 @@ export default function App() {
           <button className="toolButton playButton" data-tooltip="재생" aria-label="재생" onClick={togglePlayback} disabled={!canPlayStems}>
             <Icon name={isPlaying ? "pause" : "play"} />
           </button>
-          <button className={`toolButton ${volumeOpen ? "active" : ""}`} data-tooltip="소리 크기" aria-label="소리 크기" onClick={() => setVolumeOpen((open) => !open)}><Icon name="speaker" /></button>
+          <div className="volumeControl">
+            <button className={`toolButton ${volumeOpen ? "active" : ""}`} data-tooltip="소리 크기" aria-label="소리 크기" aria-expanded={volumeOpen} onClick={() => setVolumeOpen((open) => !open)}><Icon name="speaker" /></button>
+            {volumeOpen && (
+              <div className="popover volumePopover">
+                <strong>소리 크기</strong>
+                <input
+                  aria-label="전체 볼륨"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={globalVolume}
+                  onChange={(event) => setGlobalVolume(Number(event.target.value))}
+                />
+                <span>{Math.round(globalVolume * 100)}%</span>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="lcd" role="button" tabIndex={0} onClick={() => setSongInfoOpen((open) => !open)}>
@@ -825,12 +842,9 @@ export default function App() {
         <TopPopovers
           settingsOpen={settingsOpen}
           profileOpen={profileOpen}
-          volumeOpen={volumeOpen}
           songInfoOpen={songInfoOpen}
           metronomeOn={metronomeOn && !analysisSkipped}
           repeatOn={repeatOn}
-          globalVolume={globalVolume}
-          onVolume={setGlobalVolume}
           songTitle={activeSongTitle}
           analysis={analysis}
           job={job}
@@ -1084,24 +1098,18 @@ function Icon({ name }: { name: string }) {
 function TopPopovers({
   settingsOpen,
   profileOpen,
-  volumeOpen,
   songInfoOpen,
   metronomeOn,
   repeatOn,
-  globalVolume,
-  onVolume,
   songTitle,
   analysis,
   job
 }: {
   settingsOpen: boolean;
   profileOpen: boolean;
-  volumeOpen: boolean;
   songInfoOpen: boolean;
   metronomeOn: boolean;
   repeatOn: boolean;
-  globalVolume: number;
-  onVolume: (value: number) => void;
   songTitle: string;
   analysis: Analysis | null;
   job: JobResponse | null;
@@ -1118,21 +1126,6 @@ function TopPopovers({
         <div className="popover profilePopover">
           <strong>마이페이지</strong>
           <span>무료 로컬 세션</span>
-        </div>
-      )}
-      {volumeOpen && (
-        <div className="popover volumePopover">
-          <strong>소리 크기</strong>
-          <input
-            aria-label="전체 볼륨"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={globalVolume}
-            onChange={(event) => onVolume(Number(event.target.value))}
-          />
-          <span>{Math.round(globalVolume * 100)}%</span>
         </div>
       )}
       {songInfoOpen && (
