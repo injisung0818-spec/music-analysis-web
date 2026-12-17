@@ -159,7 +159,7 @@ if ! command -v npm >/dev/null 2>&1; then
   echo "Install Node.js with npm to run the frontend."
   exit 1
 fi
-if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
+if [ ! -d "$FRONTEND_DIR/node_modules/midi-file" ] || [ ! -d "$FRONTEND_DIR/node_modules/idb" ] || [ ! -d "$FRONTEND_DIR/node_modules/lucide-react" ]; then
   if ! confirm "Install frontend dependencies from package-lock.json?"; then
     exit 1
   fi

@@ -1,3 +1,5 @@
+import { ModeSwitch } from "./midi/ModeSwitch";
+import { jobKey, saveAudio } from "./midi/storage";
 import { ModalLayer, type ModalView } from "./ModalLayer";
 import { ChordTimeline, RegionLane, Ruler } from "./Timeline";
 import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from "./labels";
@@ -378,6 +380,7 @@ export default function App() {
     setActiveSongId(songId);
     try {
       const created = await uploadAudio(file, separationQuality, separationEngine, stemsOnly, includeMidi);
+      if (includeMidi && !stemsOnly) void saveAudio(jobKey(created.id), file).catch(console.warn);
       const existing = songs.find((song) => song.jobId === created.id);
       const targetId = existing?.id ?? songId;
       setSongs((prev) => sortSongs(prev
@@ -768,11 +771,7 @@ export default function App() {
           <button className={`toolButton ${profileOpen ? "active" : ""}`} data-tooltip="마이페이지" aria-label="마이페이지" onClick={() => setProfileOpen((open) => !open)}><Icon name="profile" /></button>
         </div>
 
-        <div className="toolbarGroup projectSlots" aria-label="프로젝트 슬롯">
-          <button className="toolButton ghostSlot" data-tooltip="비어 있음" aria-label="비어 있음" disabled />
-          <button className="toolButton ghostSlot" data-tooltip="비어 있음" aria-label="비어 있음" disabled />
-          <button className="toolButton ghostSlot" data-tooltip="비어 있음" aria-label="비어 있음" disabled />
-        </div>
+        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
 
         <div className="toolbarSpacer narrow" aria-hidden="true" />
 

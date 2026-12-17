@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { writeMidi, parseMidi } from "midi-file";
+import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src/midi/model.ts";
+import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
+
+function midi() {
+  const events = [
+    {type:"trackName",text:"Mixed",deltaTime:0},
+    {type:"setTempo",microsecondsPerBeat:500000,deltaTime:0},
+    {type:"timeSignature",numerator:4,denominator:4,metronome:24,thirtyseconds:8,deltaTime:0},
+    {type:"programChange",channel:2,programNumber:25,deltaTime:0},
+    {type:"controller",channel:2,controllerType:7,value:88,deltaTime:0},
+    {type:"noteOn",channel:2,noteNumber:52,velocity:97,deltaTime:120},
+    {type:"noteOn",channel:9,noteNumber:36,velocity:100,deltaTime:0},
+    {type:"noteOff",channel:9,noteNumber:36,velocity:0,deltaTime:60},
+    {type:"pitchBend",channel:2,value:-1234,deltaTime:60},
+    {type:"noteOff",channel:2,noteNumber:52,velocity:4,deltaTime:120},
+    {type:"pitchBend",channel:2,value:0,deltaTime:0},
+    {type:"setTempo",microsecondsPerBeat:750000,deltaTime:120},
+    {type:"timeSignature",numerator:6,denominator:8,metronome:24,thirtyseconds:8,deltaTime:1440},
+    {type:"endOfTrack",deltaTime:480}
+  ];
+  return decodeMidi(new Uint8Array(writeMidi({
+    header:{format:0,numTracks:1,ticksPerBeat:480}, tracks:[events]
+  })).buffer);
+}
+const events = t => performanceEvents(t).map(({tick,event}) => [tick,{...event,deltaTime:0}]);
+const notes = t => t.notes.map(({id,...note}) => note);
+test("Type 0 channel split and Type 1 part / ensemble round-trip retain timing, bends and note edits", () => {
+  const original = midi();
+  const [part, drums] = original.tracks;
+  assert.equal(drums.channel, 9);
+  const edit = replaceNotes(original, new Map([[part.notes[0].id,{start:600,length:720,pitch:53,velocity:111}]]));
+  const file = encodeMidi(edit);
+  assert.equal(parseMidi(file).header.format,1);
+  const reopened = decodeMidi(file.buffer);
+  const solo = decodeMidi(encodeMidi(edit,part.id).buffer);
+  assert.equal(solo.tracks.length,1);
+  assert.equal(reopened.ppq,480);
+  assert.equal(solo.ppq,480);
+  assert.equal(original.tracks[0].notes[0].start,120);
+  assert.deepEqual(notes(reopened.tracks[1]),notes(drums));
+  for (const result of [reopened,solo]) {
+    const track = result.tracks[0];
+    assert.equal(track.channel,2);
+    assert.deepEqual(notes(track), notes(edit.tracks[0]));
+    assert.deepEqual(events(track), events(edit.tracks[0]));
+    assert.deepEqual(events(track).filter(([,e]) => e.type === "pitchBend").map(([t,e]) => [t,e.value]), [[960,-1234],[1320,0]]);
+    assert.deepEqual(result.meta.map(({tick,event}) => [tick,event.type]),original.meta.map(({tick,event}) => [tick,event.type]));
+  }
+});
+
+test("meter, tempo and free/triplet tick mapping", () => {
+  const score = midi(), map = timeMap(score.ppq,score.meta);
+  assert.equal(map.seconds(960),1.25);
+  assert.equal(map.ticks(1.25),960);
+  assert.equal(map.meter(1920).unit,240);
+  assert.equal(map.meter(1920).bar,2);
+  assert.equal(snap(2063,160,map),2080);
+  assert.equal(snap(2063,0,map),2063);
+});
+
+test("move, trim both edges, add, reject overlapping pitch, apply velocity and delete", () => {
+  let score = midi();
+  const track = score.tracks[0], n = track.notes[0], ids = new Set([n.id]);
+  function drag(mode, delta, pitch = 0) {
+    score = replaceNotes(score,dragChanges(entries(score,ids),mode,delta,pitch));
+  }
+  drag("move",120,3);
+  drag("left",-60);
+  drag("right",60);
+  const changed = score.tracks[0].notes[0];
+  assert.deepEqual([changed.start,changed.length,changed.pitch],[180,360,55]);
+  const copy = {track:track.id,note:{...changed,id:"copy"}};
+  assert.throws(() => replaceNotes(score,new Map(),[copy]), /겹칩니다/);
+  copy.note.start = 540;
+  score = replaceNotes(score,new Map(),[copy]);
+  score = replaceNotes(score,new Map([[n.id,{velocity:78}],["copy",{velocity:78}]]));
+  assert.deepEqual(score.tracks[0].notes.map(x => x.velocity),[78,78]);
+  score = replaceNotes(score,new Map([["copy",null]]));
+  assert.equal(score.tracks[0].notes.length,1);
+});
+
+test("program and volume override shared by synth and export without baking mute/solo", () => {
+  const score = midi();
+  const track = score.tracks[0];
+  Object.assign(track,{volume:50,program:40,muted:true});
+  const result = decodeMidi(encodeMidi(score).buffer).tracks[0];
+  assert.deepEqual(events(track), events(result));
+  assert.equal(result.events.find(e => e.event.type==="programChange").event.programNumber,40);
+  assert.equal(result.events.find(e => e.event.type==="controller").event.value,44);
+  assert.deepEqual(notes(track),notes(result));
+});
+
+test("reject invalid, empty and oversized imports", () => {
+  assert.throws(() => decodeMidi(new ArrayBuffer(4)));
+  assert.throws(() => decodeMidi(new ArrayBuffer(8*1024*1024+1)), /8 MB/);
+  const score=midi();
+  for (const t of score.tracks) t.notes=[];
+  assert.throws(() => decodeMidi(encodeMidi(score).buffer), /음표/);
+});

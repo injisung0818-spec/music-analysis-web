@@ -1,3 +1,4 @@
+import { jobKey, removeProject } from "./midi/storage";
 import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQuality, StemName } from "./types";
 
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "";
@@ -56,8 +57,10 @@ export async function deleteJob(id: string): Promise<void> {
   let lastMessage = "";
   for (const attempt of attempts) {
     const response = await fetch(attempt.url, { method: attempt.method });
-    if (response.status === 204 || response.ok) return;
-    if (response.status === 404) return;
+    if (response.ok || response.status === 404) {
+      await removeProject(jobKey(id)).catch(console.warn);
+      return;
+    }
     lastMessage = await readableError(response);
     if (response.status !== 405) {
       throw new Error(lastMessage);

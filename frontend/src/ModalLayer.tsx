@@ -224,7 +224,7 @@ export function ModalLayer({
           </label>
           <label className="flex flex-wrap items-center gap-[10px] text-ui text-muted">
             <input type="checkbox" checked={includeMidi && !stemsOnly} disabled={uploadBusy || stemsOnly} onChange={(event) => onMidiChange(event.target.checked)} />
-            MIDI 생성 · 원본 타이밍과 박자 정렬
+            MIDI 생성 · 원본 타이밍과 박자 정렬<br />비교 재생용 원음은 이 브라우저에 저장됩니다.
           </label>
           <label className="dialogControl dialogControlBorder relative min-h-[110px] overflow-hidden p-[18px] text-center">
             <input
