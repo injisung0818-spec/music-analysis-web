@@ -99,6 +99,22 @@ Vocals and bass use monophonic lines with selected bends. Guitar, piano and othe
 
 From backend, run `python -m unittest discover -s tests -v` and `python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID`. Add `--source song.mp3 --soundfont GM.sf2` for FluidSynth comparison.
 
+### MIDI mode and piano roll
+
+Run `npm --prefix frontend ci` from the repository root to refresh frontend dependencies. Editing and Web Audio synthesis run in the browser without an additional model or service.
+
+1. Pick a transcribed song in **음원 모드** (audio) and switch to **MIDI 모드**. This opens the original-timing ensemble. **가져오기** imports a Standard MIDI File even without a song. Use a Type 0 or 1 file with PPQ timing up to 8 MB. You can also import the beat-aligned download.
+2. Select **전체 합주** for the ensemble or click a track name. Channel 10 uses named drum rows. Click the bar, beat and time ruler to seek. Space toggles playback. M mutes a track. S solos it and takes precedence over track selection.
+3. Drag a note to change pitch or onset and drag either edge to resize. Double-click empty space or use the pencil to insert notes. In ensemble view, select the destination next to the pencil. The magnet switches between free placement and quarter through thirty-second grids including triplets. Changing the grid leaves existing notes in place.
+4. Shift-click or drag a rectangle to select multiple notes. Enter exact pitch, start and length in ticks or set velocity for the whole selection below the roll. Use Ctrl/Cmd+A, C or V to select all, copy or paste at the playhead, Delete to remove, Ctrl/Cmd+Z to undo and Shift+Ctrl/Cmd+Z to redo.
+5. Analysis and imported originals are read-only. In **내 편집본** (my edit), use **저장** or Ctrl/Cmd+S and reopen the song or select a saved project from the menu. Download the current version using a track's download icon or **전체 MIDI** for all tracks. The server analysis and results ZIP stay unchanged.
+
+**Reference audio and storage** — Uploads with MIDI enabled, attached references and saved projects are stored in IndexedDB for the current browser and origin. Original, MIDI and combined playback share time zero. Older projects and browsers without storage space may offer a stem mix instead. Attach a browser-decodable WAV or MP3 with a matching start via **음원 연결**. The editor trash button deletes the local project and reference. Deleting the library song also removes that song's local data. Download your edits before clearing site data or switching origins.
+
+**Format and limits** — Type 1 export retains the input PPQ, tempo and meter changes, channels, programs and pitch bends. Multichannel tracks are split by channel. Isolated notes carry bends when moved or resized. Polyphonic bends stay at their channel times. Choosing a new voice replaces program changes for that track. Volume scales CC7. Mute and solo affect monitoring only. The lightweight synth approximates GM families and does not emulate every controller, pedal or effect. Editing prevents ambiguous overlaps of equal pitches within one track.
+
+From the root, run `npm --prefix frontend run build` and, with Node.js 22.6 or newer, `npm --prefix frontend run test:midi` for editing and round-trip tests.
+
 ## How to use
 
 1. In the upload dialog, choose Standard or High Quality and select an MP3/WAV. Standard uses shifts 1 and overlap 0.25; High Quality uses shifts 3 and overlap 0.50. High Quality takes longer and improvement varies by track.
