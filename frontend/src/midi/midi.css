@@ -33,13 +33,12 @@
 }
 .msMixer {--ms-track-width:230px}
 .msSplitHandle {
-  display:grid;place-items:center;flex:0 0 14px;
-  border-block:1px solid var(--edge);background:#242930;
-  cursor:row-resize;touch-action:none;user-select:none;
+  position:relative;z-index:1;flex:0 0 3px;
+  background:#566070;cursor:row-resize;touch-action:none;user-select:none;
 }
-.msSplitHandle::before {content:"";width:32px;height:3px;border-radius:2px;background:var(--sub)}
-.msSplitHandle:hover,.msSplitHandle:active {background:#303b47}
-.msSplitHandle:focus-visible {outline:2px solid var(--aqua);outline-offset:-2px}
+.msSplitHandle::before {content:"";position:absolute;inset:-4px 0}
+.msSplitHandle:hover,.msSplitHandle:active,.msSplitHandle:focus-visible {background:var(--aqua)}
+.msSplitHandle:focus-visible {outline:none}
 
 .msArrangementRuler,.msTrackRow {display:grid;grid-template-columns:var(--ms-track-width) minmax(0,1fr)}
 .msArrangementRuler {position:sticky;top:0;z-index:2;background:#272c33;border-bottom:1px solid var(--edge)}

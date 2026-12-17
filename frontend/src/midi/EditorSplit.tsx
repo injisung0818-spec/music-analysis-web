@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { clamp } from "./model";
 
 const TRACK_MIN = 72;
-const ROLL_RESERVE = 182;
+const ROLL_RESERVE = 171;
 const KEY_STEP = 24;
 
 export function EditorSplit({arrangement, children}: {arrangement: ReactNode; children: ReactNode}) {
