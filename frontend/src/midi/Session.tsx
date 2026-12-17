@@ -158,6 +158,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
       if ((e.target as HTMLElement).matches("input,select,textarea") || e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
+      if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
       else if (mod && k === "KeyZ") travel(!e.shiftKey);
@@ -179,6 +180,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     setReadonly(original); select(new Set()); setDraw(false); report("");
   };
   const velocity = (value: number) => change(new Map([...ids].map(id => [id, {velocity:value}])));
+  const focusedTrack = score.tracks.find(t => t.id === focus);
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
@@ -196,11 +198,12 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
-      <Mixer score={score} focus={focus} name={project.name} readonly={readonly}
+      <Mixer score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
         choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
         update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
-      <section className="msMain">
+      <section className="msMain" aria-label="피아노 롤">
         <div className="msBar msTools">
+          <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
           {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
           {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
           <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
