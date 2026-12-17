@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
-import { ClipboardPaste, Copy, Magnet, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
@@ -14,6 +14,8 @@ type Props = {
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
   dirty: MutableRefObject<boolean>; onSaved: () => void; report: (text: string) => void;
 };
+const DEFAULT_ZOOM = 104;
+const MAX_ZOOM = 720;
 let serial = 0;
 const newId = () => "new-" + Date.now() + "-" + ++serial;
 const grids: Record<string, number> = {"1/4":1,"1/8":2,"1/16":4,"1/32":8,"1/4 셋잇단":1.5,"1/8 셋잇단":3,"1/16 셋잇단":6,"1/32 셋잇단":12};
@@ -48,7 +50,9 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const [grid, setGrid] = useState("1/16");
   const [magnet, setMagnet] = useState(true);
   const [draw, setDraw] = useState(false);
-  const [zoom, setZoom] = useState(104);
+  const [manualZoom, setManualZoom] = useState<number>(DEFAULT_ZOOM);
+  const [fitTimeline, setFitTimeline] = useState(false);
+  const [timelineWidth, setTimelineWidth] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [position, setPosition] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
@@ -58,6 +62,11 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const tick = map.ticks(position);
   const length = useMemo(() => durationTicks(score), [score]);
   const duration = Math.max(map.seconds(length), audioDuration);
+  const end = Math.max(length, map.ticks(duration));
+  const fitZoom = timelineWidth
+    ? Math.min(DEFAULT_ZOOM, Math.max(1, timelineWidth - 2) / (end / score.ppq + 4))
+    : DEFAULT_ZOOM;
+  const zoom = fitTimeline ? fitZoom : manualZoom;
   useEffect(() => { if (position > duration) setPosition(duration); }, [position, duration]);
   const step = magnet ? score.ppq / grids[grid] : 0;
   const first = selected[0]?.note;
@@ -80,6 +89,12 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
   }, [playing]);
+
+  function changeZoom(factor: number) {
+    const next = zoom * factor;
+    setFitTimeline(next <= fitZoom);
+    setManualZoom(clamp(next, fitZoom, MAX_ZOOM));
+  }
 
   function toggle() {
     const engine = player.current!;
@@ -225,11 +240,12 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
             {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
             {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
             <span style={{marginLeft:"auto"}}/>
-            {btn("축소", <ZoomOut/>, () => setZoom(zoom / 1.5), zoom <= 18)}
-            {btn("확대", <ZoomIn/>, () => setZoom(zoom * 1.5), zoom >= 720)}
+            {btn("축소", <ZoomOut/>, () => changeZoom(1 / 1.5), zoom <= fitZoom)}
+            {btn("확대", <ZoomIn/>, () => changeZoom(1.5), zoom >= MAX_ZOOM)}
+            {btn("곡 전체 보기", <MoveHorizontal/>, () => setFitTimeline(true), false, fitTimeline)}
           </div>
           <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
-            end={Math.max(length,map.ticks(duration))} edit={change}
+            end={end} edit={change} onTimelineWidth={setTimelineWidth}
             add={(start, pitch) => change(new Map(), [{track:target, note:{
               id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
             }}])}/>
