@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { clamp, clockText, colors, drums, endOf, pitchName, snap, type Note, type Score, type TimeMap } from "./model";
 import { dragChanges, entries, type Change, type Gesture, type Entry } from "./editing";
 
-const ROW = 21, HEADER = 44, KEY = 100;
+const ROW = 21, HEADER = 26, KEY = 100;
 type Point = { x: number; y: number };
 type Drag = { point: Point; selected: Set<string>; anchor?: Note; mode: Gesture; items: Entry[] };
 
@@ -19,16 +19,19 @@ function marks(map: TimeMap, from: number, to: number, scale: number, step: numb
     const limit = Math.min(map.meters[index + 1]?.tick ?? Infinity, to);
     if (limit <= from || m.tick >= to) continue;
     const first = Math.max(0, Math.floor((from - m.tick) / m.unit));
-    const stride = m.unit * scale >= 14 ? 1 : m.beats * Math.max(1, Math.ceil(34 / (m.beats * m.unit * scale)));
+    const beatWidth = m.unit * scale;
+    const showBeats = beatWidth > 52;
+    const showTime = beatWidth * m.beats >= 92 && (!showBeats || beatWidth >= 76);
+    const stride = beatWidth >= 14 ? 1 : m.beats * Math.max(1, Math.ceil(34 / (m.beats * m.unit * scale)));
     for (let i = first - first % stride; m.tick + i * m.unit < limit; i += stride) {
       const tick = m.tick + i * m.unit;
       const bar = i % m.beats === 0;
       const left = KEY + tick * scale;
       lines.push(<i key={tick} className={bar ? "mrBar" : "mrBeat"} style={{left}} />);
       const number = m.bar + Math.floor(i / m.beats);
-      if (bar || m.unit * scale > 52) labels.push(<span key={tick} style={{left}}>
+      if (bar || showBeats) labels.push(<span key={tick} style={{left}}>
         {bar ? number : `${number}.${i % m.beats + 1}`}
-        {bar && m.unit * m.beats * scale >= 72 && <small>{clockText(map.seconds(tick))}</small>}
+        {bar && showTime && <small>{clockText(map.seconds(tick))}</small>}
       </span>);
     }
     if (step && step * scale >= 5) {
@@ -168,7 +171,7 @@ export function PianoRoll(p: Props) {
   }), [tracks, score, preview, from, to, view.top, view.height, rowIndex, ids, map, scale]);
 
   return <div className="mrWindow" ref={scroll} onScroll={measure}>
-    <div tabIndex={-1} className={"mrCanvas" + (p.draw ? " pen" : "")} style={{width: KEY + p.end*scale + zoom*4, height: HEADER + rows.length*ROW}}
+    <div tabIndex={-1} className={"mrCanvas" + (p.draw ? " pen" : "")} style={{"--mr-header-height": HEADER + "px", width: KEY + p.end*scale + zoom*4, height: HEADER + rows.length*ROW} as CSSProperties}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => finish(false)} onPointerCancel={() => finish(true)}
       onDoubleClick={e => {
         if (!p.draw && !(e.target as HTMLElement).closest("[data-note],.mrHeader,.mrKey")) create(e);

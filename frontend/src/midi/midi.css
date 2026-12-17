@@ -26,12 +26,21 @@
 .msTransport {gap:12px}
 .msTransport strong {font:600 19px ui-monospace,monospace;color:var(--aqua)}
 .msTransport b {font-size:12px;padding:0 7px}
-.msWork {display:flex;flex-direction:column;min-height:0;flex:1}
-.msMixer {
-  --ms-track-width:230px;
-  flex:none;max-height:42dvh;overflow:auto;overscroll-behavior:contain;
-  border-bottom:1px solid var(--edge);background:#191c21;scrollbar-color:#494e56 #1c2025;
+.msWork,.msSplit {display:flex;flex-direction:column;min-height:0;flex:1}
+.msTrackPane {
+  flex:none;height:fit-content;max-height:42dvh;overflow:auto;overscroll-behavior:contain;
+  background:#191c21;scrollbar-color:#494e56 #1c2025;
 }
+.msMixer {--ms-track-width:230px}
+.msSplitHandle {
+  display:grid;place-items:center;flex:0 0 14px;
+  border-block:1px solid var(--edge);background:#242930;
+  cursor:row-resize;touch-action:none;user-select:none;
+}
+.msSplitHandle::before {content:"";width:32px;height:3px;border-radius:2px;background:var(--sub)}
+.msSplitHandle:hover,.msSplitHandle:active {background:#303b47}
+.msSplitHandle:focus-visible {outline:2px solid var(--aqua);outline-offset:-2px}
+
 .msArrangementRuler,.msTrackRow {display:grid;grid-template-columns:var(--ms-track-width) minmax(0,1fr)}
 .msArrangementRuler {position:sticky;top:0;z-index:2;background:#272c33;border-bottom:1px solid var(--edge)}
 .msTrackRow {border-bottom:1px solid var(--edge)}
@@ -71,7 +80,7 @@
 .msMixer .msClip svg {position:absolute;inset:0;width:100%;height:100%;stroke:var(--ms-track-color)}
 .msClip path {stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke;fill:none}
 .msRollTitle {flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;font-size:13px;margin:0 8px 0 0}
-.msMain {display:flex;flex-direction:column;min-width:0;min-height:0}
+.msMain {display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
 .msTools {padding:9px 12px;gap:5px}
 .msTools button {padding:0 8px;border-color:transparent}
 .msTools select {width:112px;font-size:12px}
@@ -88,9 +97,9 @@
 .mrWindow {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#494e56 #1c2025}
 .mrCanvas {position:relative;min-width:100%;min-height:100%;user-select:none;touch-action:none;background:#20242a}
 .mrCanvas.pen {cursor:crosshair}
-.mrCanvas .mrHeader {position:sticky;top:0;z-index:6;height:44px;background:#272c33;border-bottom:1px solid #13171a;cursor:pointer;overflow:clip}
-.mrHeader span {position:absolute;inset-block:0;padding:4px 6px;border-left:1px solid #4c5462;font-size:12px}
-.mrHeader small {display:block;color:var(--sub);margin-top:2px;font-size:10px}
+.mrCanvas .mrHeader {position:sticky;top:0;z-index:6;height:var(--mr-header-height);background:#272c33;border-bottom:1px solid #13171a;cursor:pointer;overflow:clip}
+.mrHeader span {position:absolute;inset-block:0;display:flex;align-items:center;gap:5px;padding:0 6px;border-left:1px solid #4c5462;font-size:12px;white-space:nowrap}
+.mrHeader small {color:var(--sub);font-size:10px}
 .mrRow {position:absolute;width:100%;border-bottom:1px solid #171a20}
 .mrRow.black {background:#1c1f25}
 .mrKey {position:sticky;left:0;width:100px;height:100%;display:flex;justify-content:flex-end;align-items:center;gap:5px;z-index:5;background:#c0c9d3;color:#232931;font-size:11px;padding:0 6px;cursor:default}
@@ -108,7 +117,7 @@
 .mrNote i:last-child {right:0}
 .mrNote i:hover {background:#ffffff88}
 .mrHead {z-index:4;background:#ff816d;width:2px}
-.mrHead:before {content:"";display:block;position:sticky;top:44px;transform:translateX(-5px);border:6px solid transparent;border-top:9px solid #ff816d;width:0}
+.mrHead:before {content:"";display:block;position:sticky;top:var(--mr-header-height);transform:translateX(-5px);border:6px solid transparent;border-top:9px solid #ff816d;width:0}
 .mrBox {position:absolute;pointer-events:none;z-index:3;background:#77caff2a;border:1px solid var(--aqua)}
 @media(max-width:1100px){
   .msBar {gap:5px;padding-inline:8px}

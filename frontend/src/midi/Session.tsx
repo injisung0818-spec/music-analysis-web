@@ -8,6 +8,7 @@ import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
 import { Transport } from "./Transport";
 import { ExportMidi, Mixer } from "./Mixer";
+import { EditorSplit } from "./EditorSplit";
 
 type Props = {
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
@@ -198,54 +199,57 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
-      <Mixer score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
-        choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
-        update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
-      <section className="msMain" aria-label="피아노 롤">
-        <div className="msBar msTools">
-          <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
-          {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
-          {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
-          <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
-            onChange={e => setTarget(e.target.value)}>
-            {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <i/>
-          {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
-          <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
-            {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
-          </select>
-          <i/>
-          {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
-          {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
-          {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
-          {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
-          {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
-          <span style={{marginLeft:"auto"}}/>
-          {btn("축소", <ZoomOut/>, () => setZoom(zoom / 1.5), zoom <= 18)}
-          {btn("확대", <ZoomIn/>, () => setZoom(zoom * 1.5), zoom >= 720)}
-        </div>
-        <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
-          end={Math.max(length,map.ticks(duration))} edit={change}
-          add={(start, pitch) => change(new Map(), [{track:target, note:{
-            id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
-          }}])}/>
-        <footer className="msBar msInspect">
-          {first ? <>
-            <b>{ids.size > 1 ? ids.size + "개 선택" : pitchName(first.pitch, score.tracks.find(t => t.id === selected[0].track)?.channel === 9)}</b>
-            <Field label="음높이" value={first.pitch} min={0} max={127} disabled={singleOff}
-              apply={pitch => change(new Map([[first.id,{pitch}]]))}/>
-            <Field label="시작 틱" value={first.start} min={0} max={0xffffff} disabled={singleOff}
-              apply={start => change(new Map([[first.id,{start}]]))}/>
-            <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
-              apply={length => change(new Map([[first.id,{length}]]))}/>
-            <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
-            <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
-          </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
-            "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
-          <small>{score.ppq} PPQ</small>
-        </footer>
-      </section>
+      <EditorSplit arrangement={
+        <Mixer score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
+          choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
+          update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
+      }>
+        <section className="msMain" aria-label="피아노 롤">
+          <div className="msBar msTools">
+            <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
+            {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
+            {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
+            <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
+              onChange={e => setTarget(e.target.value)}>
+              {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <i/>
+            {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
+            <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
+              {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
+            </select>
+            <i/>
+            {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
+            {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+            {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
+            {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
+            {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
+            <span style={{marginLeft:"auto"}}/>
+            {btn("축소", <ZoomOut/>, () => setZoom(zoom / 1.5), zoom <= 18)}
+            {btn("확대", <ZoomIn/>, () => setZoom(zoom * 1.5), zoom >= 720)}
+          </div>
+          <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
+            end={Math.max(length,map.ticks(duration))} edit={change}
+            add={(start, pitch) => change(new Map(), [{track:target, note:{
+              id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
+            }}])}/>
+          <footer className="msBar msInspect">
+            {first ? <>
+              <b>{ids.size > 1 ? ids.size + "개 선택" : pitchName(first.pitch, score.tracks.find(t => t.id === selected[0].track)?.channel === 9)}</b>
+              <Field label="음높이" value={first.pitch} min={0} max={127} disabled={singleOff}
+                apply={pitch => change(new Map([[first.id,{pitch}]]))}/>
+              <Field label="시작 틱" value={first.start} min={0} max={0xffffff} disabled={singleOff}
+                apply={start => change(new Map([[first.id,{start}]]))}/>
+              <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
+                apply={length => change(new Map([[first.id,{length}]]))}/>
+              <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
+              <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
+            </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
+              "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
+            <small>{score.ppq} PPQ</small>
+          </footer>
+        </section>
+      </EditorSplit>
     </div>
   </>;
 }
