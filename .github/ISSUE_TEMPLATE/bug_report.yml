@@ -1,0 +1,28 @@
+name: 버그 신고
+description: 재현 가능한 오류를 신고합니다.
+title: "[Bug] "
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 오류 설명
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 재현 단계
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대 동작과 실제 동작
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 환경 및 로그
+      description: OS, 브라우저, Python 버전과 민감 정보를 제거한 로그를 첨부해 주세요.
