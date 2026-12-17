@@ -33,6 +33,12 @@ The default Docker/Render deployment runs music analysis only. To build a Docker
 uvicorn app.main:app --reload --port 8000
 ```
 
+## MIDI checks
+
+With the optional stack installed, run `python -m unittest discover -s tests -v` in this directory. Validate an existing job with `python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID`. See the [MIDI guide](../README.en.md#local-midi) for model caching, download fields and optional FluidSynth comparison.
+
+The performance figures below predate the current transcription and persistent separation workers.
+
 ## Project footprint validation
 
 The local checkout fell from 2,243.4 to 2,190.1 MiB on an Apple M5 with 16 GiB of memory. Removing unused Essentia saved 47.2 MiB across the Python environments. The launcher strips debug symbols from the Go release binary, and Cargo now strips symbols from Rust release artifacts. Normal development builds remain available. The Go binary fell from 9.82 to 6.76 MiB, and the combined Rust runtime artifacts fell from 881.5 to 695.9 KiB.

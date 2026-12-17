@@ -1,7 +1,7 @@
 export type SeparationEngine = "torch" | "mps" | "mlx";
 export type SeparationQuality = "standard" | "high";
 export type SeparationStatus = "pending" | "running" | "succeeded" | "failed" | "unverified";
-export type AudioFormat = "wav" | "flac" | "m4a";
+export type AudioFormat = "wav" | "mp3" | "flac" | "m4a";
 
 export type JobStatus = "queued" | "running" | "done" | "error";
 
@@ -9,6 +9,8 @@ export interface JobResponse {
   id: string;
   status: JobStatus;
   progress: number;
+  midi?: boolean;
+  music_analysis?: boolean;
   message: string;
   created_at: string;
   updated_at: string;
@@ -39,6 +41,10 @@ export interface StemAsset {
   color: string;
   audio_url: string | null;
   midi_url: string | null;
+  quantized_midi_url?: string | null;
+  midi_status?: "ready" | "empty" | "failed" | "disabled";
+  midi_reason?: string | null;
+  note_count?: number;
   waveform: number[];
 }
 
@@ -49,6 +55,13 @@ export interface Analysis {
   original_filename: string;
   duration: number;
   bpm: number;
+  meter?: number;
+  uncertain?: string[];
+  midi_requested?: boolean;
+  midi_version?: number;
+  results_export?: boolean;
+  all_midi_url?: string | null;
+  quantized_all_midi_url?: string | null;
   key: string;
   mode: string;
   beats: Beat[];

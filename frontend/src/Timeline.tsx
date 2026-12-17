@@ -71,12 +71,7 @@ export function RegionLane({
 
 export function ChordTimeline({ analysis, currentTime, onSeek }: { analysis: Analysis | null; currentTime: number; onSeek: (time: number) => void }) {
   const duration = analysis?.duration ?? 30;
-  const chords = analysis?.chords ?? [
-    { start: 0, end: 7.5, label: "C", confidence: 0.4 },
-    { start: 7.5, end: 15, label: "G", confidence: 0.4 },
-    { start: 15, end: 22.5, label: "Am", confidence: 0.4 },
-    { start: 22.5, end: 30, label: "F", confidence: 0.4 }
-  ];
+  const chords = analysis?.chords ?? [];
   return (
     <div
       className="chordTimeline"
@@ -84,13 +79,14 @@ export function ChordTimeline({ analysis, currentTime, onSeek }: { analysis: Ana
     >
       {chords.map((chord, index) => (
         <span
+          title={`${chord.label} · 코드 후보 점수 ${(chord.confidence ?? 0).toFixed(2)}`}
           key={`${chord.label}-${chord.start}-${index}`}
           style={{
             left: `${(chord.start / duration) * 100}%`,
-            width: `${Math.max(1, ((chord.end - chord.start) / duration) * 100)}%`
+            width: `${((chord.end - chord.start) / duration) * 100}%`
           }}
         >
-          {chord.label}
+          {chord.label}{chord.confidence < .7 ? "?" : ""}
         </span>
       ))}
       <i style={{ left: playheadPosition(currentTime, duration) }} />

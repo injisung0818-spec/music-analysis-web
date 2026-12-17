@@ -1,6 +1,7 @@
 """Engine selection and identity for reusable, validated stem WAVs."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib.metadata as metadata
 import json
@@ -9,6 +10,7 @@ import platform
 import subprocess
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, cast
 
@@ -22,6 +24,17 @@ def default_engine() -> Engine:
     if configured not in {"torch", "mps", "mlx"}:
         raise ValueError(f"지원하지 않는 MUSIC_SEPARATION_ENGINE 설정입니다. {configured}")
     return cast(Engine, configured)
+
+
+@lru_cache(maxsize=1)
+def torch_device() -> str:
+    if device := os.getenv("MUSIC_DEMUCS_DEVICE"):
+        return device
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
 
 
 @dataclass(frozen=True)
@@ -47,31 +60,12 @@ class SeparationPlan:
             )
             cache = Path(os.getenv("DEMUCS_MLX_CACHE_DIR") or Path.home() / ".cache" / "demucs-mlx")
             return cls(engine, "metal", str(Path(python).expanduser()), mlx_cache=cache.expanduser().resolve())
-        device = "cpu" if cpu_retry else "mps" if engine == "mps" else os.getenv("MUSIC_DEMUCS_DEVICE", "cpu")
+        device = "cpu" if cpu_retry else "mps" if engine == "mps" else torch_device()
         return cls("mps" if device == "mps" else "torch", device, sys.executable, repo=repo)
 
     @property
     def accelerated(self) -> bool:
         return self.engine in {"mps", "mlx"} or self.device != "cpu"
-
-    def command(self, source: Path, output: Path, shifts: int, overlap: str) -> tuple[list[str], Path, dict[str, str]]:
-        env = os.environ.copy()
-        if self.engine == "mlx":
-            env["DEMUCS_MLX_CACHE_DIR"] = str(self.mlx_cache)
-            worker = Path(__file__).with_name("mlx_stems.py")
-            return [self.python, "-u", str(worker), str(source), str(output), str(shifts), overlap], output, env
-
-        if self.device == "mps":
-            # A failed GPU operation gets a clean, explicit CPU retry.
-            env["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
-        command = [
-            self.python, "-u", "-m", "demucs", "-n", MODEL, "--device", self.device,
-            "--shifts", str(shifts), "--overlap", overlap, "--int24",
-            "--out", str(output), "--filename", "{stem}.{ext}",
-        ]
-        if self.repo:
-            command.extend(["--repo", str(self.repo)])
-        return command + [str(source)], output / MODEL, env
 
     def cache_key(self, digest: str, shifts: int, overlap: str) -> str | None:
         # A cold installation has no model identity until its first successful run.
@@ -116,3 +110,64 @@ class SeparationPlan:
                 if weights:
                     paths.extend([snapshot / f"{MODEL}.yaml", *weights])
         return paths
+
+
+class StemWorker:
+    """Only one separation runs at a time. Restart on device change, timeout or cancellation."""
+
+    def __init__(self):
+        self.plan = None
+        self.process = None
+        self.lock = asyncio.Lock()
+
+    async def close(self):
+        if self.process is not None:
+            if self.process.returncode is None:
+                try:
+                    self.process.kill()
+                except ProcessLookupError:
+                    pass
+            await self.process.wait()
+            self.process = None
+
+    async def run(self, plan, source, output, shifts, overlap, report, timeout):
+        async with self.lock:
+            try:
+                async with asyncio.timeout(timeout):
+                    if plan != self.plan or self.process is None or self.process.returncode is not None:
+                        await self.close()
+                        env = os.environ.copy()
+                        if plan.mlx_cache:
+                            env["DEMUCS_MLX_CACHE_DIR"] = str(plan.mlx_cache)
+                        if plan.device == "mps":
+                            env["PYTORCH_ENABLE_MPS_FALLBACK"] = "0"
+                        self.process = await asyncio.create_subprocess_exec(
+                            plan.python, "-u", str(Path(__file__).with_name("stem_worker.py")),
+                            plan.engine, plan.device, str(plan.repo or ""), env=env,
+                            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.STDOUT,
+                        )
+                        self.plan = plan
+                    process = self.process
+                    request = [str(source), str(output), shifts, float(overlap)]
+                    process.stdin.write((json.dumps(request) + "\n").encode())
+                    await process.stdin.drain()
+                    tail = pending = ""
+                    while chunk := await process.stdout.read(4096):
+                        tail = (tail + chunk.decode(errors="replace"))[-1200:]
+                        lines = (pending + chunk.decode(errors="replace")).replace("\r", "\n").split("\n")
+                        pending = lines.pop()[-4096:]
+                        for line in lines:
+                            if line == "STEMS_COMPLETE":
+                                return
+                            await report(line)
+                    raise RuntimeError(tail.strip() or "Demucs 워커가 종료되었습니다.")
+            except TimeoutError as exc:
+                await self.close()
+                raise RuntimeError(f"음원 분리 제한 시간 {timeout}초 초과") from exc
+            except BaseException:
+                await self.close()
+                raise
+
+
+stem_worker = StemWorker()

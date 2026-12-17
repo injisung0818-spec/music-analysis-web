@@ -38,43 +38,47 @@ def cache_signature() -> str | None:
                 releases[name] = None
         artifacts = {str(file): digest(package.locate_file(file)) for file in models}
         return hashlib.sha256(json.dumps((
-            1, sys.version, platform.platform(), package.version, releases, artifacts,
+            4, sys.version, platform.platform(), package.version, releases, artifacts,
         ), sort_keys=True).encode()).hexdigest()
     except (PackageNotFoundError, OSError):
         return None
 
 
-def reuse_midi(source: Path, destination: Path, stems: tuple[str, ...], signature: str) -> dict[str, Path]:
-    targets: dict[str, Path] = {}
+def reuse_midi(source: Path, destination: Path, stems: tuple[str, ...], signature: str) -> dict:
+    from .midi import VARIANTS
+
+    linked = []
     try:
         if (source / MARKER).is_symlink():
             return {}
         stamp = json.loads((source / MARKER).read_text())
-        if stamp["signature"] != signature:
+        counts = stamp["counts"]
+        if stamp["signature"] != signature or set(counts) != set(stems) or not any(counts.values()):
             return {}
-        for stem in stems:
-            filename = f"{stem}.mid"
-            original = source / filename
-            target = destination / filename
-            if original.is_symlink() or not original.is_file():
-                raise OSError("invalid cached MIDI path")
-            os.link(original, target)
-            targets[stem] = target
-            if digest(target) != stamp["files"][stem]:
-                raise ValueError("cached MIDI checksum mismatch")
+        for name in [s for s in stems if counts[s]] + ["all_tracks"]:
+            for suffix in VARIANTS:
+                filename = f"{name}{suffix}.mid"
+                original = source / filename
+                target = destination / filename
+                if original.is_symlink() or not original.is_file():
+                    raise OSError("invalid cached MIDI path")
+                os.link(original, target)
+                linked.append(target)
+                if digest(target) != stamp["files"][filename]:
+                    raise ValueError("cached MIDI checksum mismatch")
+        return counts
     except (OSError, ValueError, KeyError, TypeError):
-        for path in targets.values():
+        for path in linked:
             path.unlink(missing_ok=True)
         return {}
-    return targets
 
 
-def mark_midi(destination: Path, targets: dict[str, Path], signature: str) -> None:
+def mark_midi(destination: Path, counts: dict, signature: str) -> None:
     stamp = destination / MARKER
     temp = stamp.with_suffix(".tmp")
     try:
-        files = {stem: digest(path) for stem, path in targets.items()}
-        temp.write_text(json.dumps({"signature": signature, "files": files}))
+        files = {path.name: digest(path) for path in destination.glob("*.mid")}
+        temp.write_text(json.dumps({"signature": signature, "files": files, "counts": counts}))
         temp.replace(stamp)
     except OSError:
         with suppress(OSError):

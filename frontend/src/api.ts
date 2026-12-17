@@ -3,7 +3,7 @@ import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQu
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 export async function uploadAudio(
-  file: File, quality: SeparationQuality, engine: SeparationEngine | "", stemsOnly: boolean
+  file: File, quality: SeparationQuality, engine: SeparationEngine | "", stemsOnly: boolean, midi: boolean
 ): Promise<JobResponse> {
   const form = new FormData();
   form.append("file", file);
@@ -11,8 +11,8 @@ export async function uploadAudio(
   if (engine) form.append("engine", engine);
   if (stemsOnly) {
     form.append("music_analysis", "false");
-    form.append("midi", "false");
   }
+  form.append("midi", String(midi && !stemsOnly));
   const response = await fetch(`${API_BASE}/api/jobs`, {
     method: "POST",
     body: form
@@ -80,7 +80,7 @@ export function exportInstrumentalUrl(id: string, format: AudioFormat): string {
 }
 
 export function exportStemsUrl(
-  id: string, stems: StemName[], mode: "mix" | "zip" | "single", format: AudioFormat
+  id: string, stems: StemName[], mode: "mix" | "zip" | "single" | "results", format: AudioFormat
 ): string {
   const params = new URLSearchParams({ mode, format });
   stems.forEach((stem) => params.append("stem", stem));

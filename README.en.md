@@ -10,8 +10,6 @@ A personal, local-first tool for musicians who want to understand a song and pre
 
 The project includes a React multitrack player, a Go job queue and cache, a Python audio pipeline, and Rust routines for waveform peaks and harmonic filtering. It uses pretrained Demucs and Basic Pitch models for stem separation and note inference, and librosa for music feature extraction.
 
-**40.7% less processing time** for a repeated, uncached 60-second synthetic track on an Apple M5 with 16 GB memory, using MLX Standard and real Basic Pitch MIDI inference. See [measurement conditions and results](backend/README.md#hybrid-pipeline-optimization).
-
 ## Features
 
 | Feature | Details |
@@ -19,11 +17,11 @@ The project includes a React multitrack player, a Go job queue and cache, a Pyth
 | MP3 / WAV upload | Processes either format as an asynchronous job. |
 | Six-stem separation | When Demucs `htdemucs_6s` is installed: vocals, drums, bass, guitar, piano, and other. |
 | Music analysis | Uses librosa for duration, BPM, beat grid, key/mode, and a chroma-based chord timeline. |
-| MIDI generation | Extracts stem MIDI with Basic Pitch when available; fast mode creates placeholder MIDI. |
+| MIDI generation | Local Basic Pitch and drum onset analysis produce individual and combined MIDI in original and beat-aligned versions. |
 | DAW-style player | Per-stem mute, solo, volume, pan, waveform lanes, transport, metronome, and chord display. |
 | Library | Keeps job names, folders, and pinned state in browser storage and can reopen completed jobs. |
-| Export | Exports instrumentals, full or selected mixes, individual stems, and stem ZIPs as WAV, FLAC, or M4A. |
-| Storage | Keeps separated PCM WAV and creates FLAC or M4A when requested. |
+| Export | Exports instrumentals, full or selected mixes, individual stems, and stem ZIPs as WAV, MP3, FLAC, or M4A. |
+| Storage | Keeps separated PCM WAV and creates MP3, FLAC or M4A when requested. |
 | Graceful fallback | Reports separation failures while continuing source tempo, key, and chord analysis. |
 
 ## Run locally
@@ -33,21 +31,21 @@ The project includes a React multitrack player, a Go job queue and cache, a Pyth
 - macOS, Linux, or Windows
 - Python 3.11 when using `start.command`
 - Node.js 20 or later and npm
-- FFmpeg recommended for MP3 conversion, audio mixing, and FLAC/M4A export
+- FFmpeg with libmp3lame for MP3 conversion, audio mixing, and FLAC/M4A export
 
 ### Full demo on macOS
 
-Run from the project root. On first launch, follow prompts for FFmpeg, optional analysis packages, and the Demucs model. `MUSIC_FAST_UPLOAD=0` enables Basic Pitch inference.
+Run from the project root. On first launch, follow prompts for FFmpeg, optional analysis packages, and the Demucs model. MIDI transcription is enabled by default.
 
 ```bash
-MUSIC_ENABLE_DEMUCS=1 MUSIC_FAST_UPLOAD=0 ./start.command
+MUSIC_ENABLE_DEMUCS=1 ./start.command
 ```
 
 1. Open `http://localhost:8282`, upload a short MP3 or WAV, and choose **Standard** quality.
 2. When the six stem waveforms and chord timeline appear, solo a part and seek along the timeline.
-3. Choose **Download all 6 stems as ZIP** in the export panel. Export DAW stems as WAV or FLAC; find per-stem `.mid` files in the [job folder](#outputs-and-storage).
+3. Use the export panel to download WAV, MP3 or MIDI per part, the combined MIDI, or the complete ZIP. Expand the remaining options for mixes and audio-only archives.
 
-Running `./start.command` alone uses fast mode and creates placeholder MIDI. The default Render deployment provides tempo, key, and chord analysis with Demucs disabled. See [Deployment](#deployment).
+The default Render deployment provides tempo, key, and chord analysis with Demucs disabled. See [Deployment](#deployment).
 
 Stopping the launcher also stops the servers it started.
 
@@ -60,7 +58,7 @@ Start the backend and frontend in separate terminals.
 cd backend
 python3.11 -m venv .venv311
 source .venv311/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt -r requirements-optional.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -91,6 +89,16 @@ On Apple Silicon, use Python 3.11 and native arm64 PyTorch. `start.command` prom
 backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(get_model("htdemucs_6s").sources)'
 ```
 
+### Local MIDI
+
+Basic Pitch 0.4.0 includes model weights in the Python package. Prepare Demucs once using the command above. It caches weights under `~/.cache/huggingface/hub` or `~/.cache/torch/hub/checkpoints`. Docker uses `/app/storage/models`. Inference runs locally. The separation worker retains its model until the engine or device changes, cancellation or failure.
+
+The default `midi=true` request includes music analysis. Only detected parts get Type 1, 960 PPQ files. Each part and `all_tracks.mid` has a corresponding `_quantized.mid` version. Both start at WAV time zero. The combined file includes only successful tracks. Use `GET /api/jobs/{job_id}/export/stems?mode=results` for WAV, MP3, MIDI and analysis JSON. Stem fields include `midi_status`, `midi_reason`, `note_count`, `midi_url` and `quantized_midi_url`. The top-level links are `all_midi_url` and `quantized_all_midi_url`.
+
+Vocals and bass use monophonic lines with selected bends. Guitar, piano and other allow chords. Band attacks map to kick, snare and hi-hats on GM channel 10. The beat-aligned version snaps close attacks to sixteenths or triplets within 35 ms and 7.5% of one local beat. MIDI uses a single tempo. Question marks flag uncertainty. Meter selection covers 3/4 and 4/4 with a 4/4 fallback. Missing tempo uses 120 BPM without moving notes. Bleed, soft parts, double-time ambiguity and simultaneous percussion can produce errors.
+
+From backend, run `python -m unittest discover -s tests -v` and `python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID`. Add `--source song.mp3 --soundfont GM.sf2` for FluidSynth comparison.
+
 ## How to use
 
 1. In the upload dialog, choose Standard or High Quality and select an MP3/WAV. Standard uses shifts 1 and overlap 0.25; High Quality uses shifts 3 and overlap 0.50. High Quality takes longer and improvement varies by track.
@@ -103,7 +111,7 @@ backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(g
 | Symptom | Check |
 | --- | --- |
 | Stems are missing | Check the separation error, whether Demucs is enabled, and whether `htdemucs_6s` is installed. Source analysis still runs when separation fails. |
-| MIDI is a placeholder | Stop the existing backend and restart with `MUSIC_FAST_UPLOAD=0`. Confirm `basic-pitch` is installed in that Python environment. The UI and API `warnings` explain fallback results. |
+| Missing MIDI | Check the reason beside the part. Install requirements-optional.txt in the server environment and restart for missing models. Re-upload jobs from the older MIDI format. |
 | MP3 upload or mix export fails | Run `ffmpeg -version` in the backend environment and confirm FFmpeg is available on PATH. |
 
 ## Architecture
@@ -165,7 +173,9 @@ backend/storage/jobs/<job_id>/
     ├── bass.mid
     ├── guitar.mid
     ├── piano.mid
-    └── other.mid
+    ├── other.mid
+    ├── all_tracks.mid
+    └── *_quantized.mid
 ```
 
 The separation model determines sample rate and channel layout. In the current model, six stereo 44.1 kHz, 24-bit WAVs use about 95 MB per minute. Temporary conversion and export files are removed; saved WAVs are deleted when a job is removed from the library.
@@ -176,10 +186,10 @@ Separation and analysis quality depend on the source mix, installed models and t
 
 ```bash
 brew install go rust
-MUSIC_BACKEND=hybrid MUSIC_FAST_UPLOAD=0 ./start.command
+MUSIC_BACKEND=hybrid ./start.command
 ```
 
-With Go 1.24 or later and Rust installed, the launcher builds the Go API, Rust waveform executable, and Rust DSP library. Existing binaries can also be used. The command enables real Basic Pitch MIDI extraction. Automatic mode selects an available hybrid backend and falls back to FastAPI if needed. Set `MUSIC_BACKEND=python` to explicitly use FastAPI. The browser URL is [localhost:8282](http://localhost:8282/). Stop an existing backend on port 8000 before switching modes.
+With Go 1.24 or later and Rust installed, the launcher builds the Go API, Rust waveform executable, and Rust DSP library. Existing binaries can also be used. Automatic mode selects an available hybrid backend and falls back to FastAPI if needed. Set `MUSIC_BACKEND=python` to explicitly use FastAPI. The browser URL is [localhost:8282](http://localhost:8282/). Stop an existing backend on port 8000 before switching modes.
 
 | Location | Role |
 | --- | --- |
@@ -198,7 +208,7 @@ Only one server can connect to the storage directory at a time. Go defaults to o
 curl -X POST http://127.0.0.1:8000/api/jobs/JOB_ID/cancel
 ```
 
-Stem and BPM/key/chord caches are separate. If the input and analysis-library version match, music analysis can be reused even when separation engine or quality changes. One Basic Pitch model instance processes all six stems per job. Basic Pitch 0.4.0's Core ML path infers up to eight input windows at a time and retries with the previous single-window path if batching fails. Existing MIDI is reused only when model/dependency information and file checksum match.
+Stem and BPM/key/chord caches are separate. If the input and analysis-library version match, music analysis can be reused even when separation engine or quality changes. The Python worker reuses one Basic Pitch model across jobs. Basic Pitch 0.4.0's Core ML path infers up to eight input windows at a time and retries with the previous single-window path if batching fails. Existing MIDI is reused only when model/dependency information and file checksum match.
 
 `MUSIC_PARALLEL_ANALYSIS=long` overlaps source analysis and stem separation for tracks of 120 seconds or more. Shorter tracks start source analysis after separation. Set it to `0` to force sequential processing or `1` to parallelize every duration. The existing Docker/Render setup continues to use FastAPI.
 
@@ -247,7 +257,7 @@ A separate inference benchmark used the same input WAV and Standard settings. It
 
 All three engines produced six stereo, 44.1 kHz, 24-bit PCM WAVs with 2,646,000 samples per channel. Standard waveform SNR against CPU stems was 96.9–123.4 dB for MPS and 44.1–60.9 dB for MLX. High Quality MLX results using the same shift seed measured 49.7–61.3 dB; all six files had matching duration and format. SNR measures waveform agreement against CPU output.
 
-An MLX stems-only job took 2.81 s; a repeat stems-only API request took 0.32 s. A 180-second track separated in 7.03 s with a peak of 6.56 GiB. The accelerated model loads in a separate process for each job and is released when it exits. First-download speed, listening quality on real Suno tracks, and memory use at the 20-minute maximum have not been validated.
+An MLX stems-only job took 2.81 s; a repeat stems-only API request took 0.32 s. A 180-second track separated in 7.03 s with a peak of 6.56 GiB. These historic measurements used a fresh subprocess per job. First-download speed, listening quality on real Suno tracks, and memory use at the 20-minute maximum have not been validated.
 
 See [backend benchmark](backend/README.md#hybrid-release-validation) for the initial hybrid 60/180-second comparison and API throughput.
 
@@ -255,11 +265,10 @@ See [backend benchmark](backend/README.md#hybrid-release-validation) for the ini
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MUSIC_FAST_UPLOAD` | `1` | Skips slow Basic Pitch inference and creates placeholder MIDI. Set to `0` for real MIDI. |
-| `MUSIC_STEM_BITRATE` | `256k` | AAC bitrate for individual stems and mix M4A. |
-| `MUSIC_EXPORT_BITRATE` | Same as stem bitrate | AAC bitrate for mix/instrumental M4A only. |
+| `MUSIC_STEM_BITRATE` | `256k` | MP3/M4A bitrate for stems and mixes. |
+| `MUSIC_EXPORT_BITRATE` | Same as stem bitrate | MP3/M4A bitrate for mix/instrumental. |
 | `MUSIC_ENABLE_DEMUCS` | Local `1` / Docker·Render `0` | Enables separation. |
-| `MUSIC_DEMUCS_DEVICE` | `cpu` | Default PyTorch inference device. |
+| `MUSIC_DEMUCS_DEVICE` | unset | CUDA if available, otherwise CPU. |
 | `MUSIC_SEPARATION_ENGINE` | `torch` | Server default: `torch`, `mps`, or `mlx`. |
 | `MUSIC_MLX_PYTHON` | `backend/.venv-mlx/bin/python` | Python path for the separate MLX environment. |
 | `DEMUCS_MLX_CACHE_DIR` | `~/.cache/demucs-mlx` | MLX weight storage location. |
@@ -276,7 +285,7 @@ Run the backend with real MIDI extraction:
 
 ```bash
 cd backend
-MUSIC_FAST_UPLOAD=0 uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8000
 ```
 
 ## API summary
@@ -289,8 +298,8 @@ MUSIC_FAST_UPLOAD=0 uvicorn app.main:app --reload --port 8000
 | `GET` | `/api/jobs/{job_id}` | Get progress and warnings |
 | `GET` | `/api/jobs/{job_id}/analysis` | Get completed analysis data |
 | `GET` | `/api/jobs/{job_id}/assets/{asset_path}` | Download stem or MIDI asset |
-| `GET` | `/api/jobs/{job_id}/export/mix` | Export full stem mix; `format=wav\|flac\|m4a` |
-| `GET` | `/api/jobs/{job_id}/export/stems` | Export selected stems; `mode=mix\|single\|zip`, `format=wav\|flac\|m4a`; omit stems for all in ZIP mode |
+| `GET` | `/api/jobs/{job_id}/export/mix` | Export full stem mix; `format=wav\|mp3\|flac\|m4a` |
+| `GET` | `/api/jobs/{job_id}/export/stems` | Export selected stems; `mode=mix\|single\|zip\|results`, `format=wav\|mp3\|flac\|m4a`; omit stems for all in ZIP mode |
 | `GET` | `/api/jobs/{job_id}/export/instrumental` | Export mix of five non-vocal stems; WAV by default |
 | `POST` | `/api/jobs/{job_id}/cancel` | Cancel queued or running Go job |
 | `DELETE` | `/api/jobs/{job_id}` | Delete job results and uploaded source |
@@ -320,6 +329,10 @@ backend/
 ├── app/hybrid_worker.py    # Python inference worker
 ├── app/main.py             # FastAPI mode and shared API
 ├── app/processor.py        # Conversion, separation, MIDI, job orchestration
+├── app/stem_worker.py      # Persistent Demucs model
+├── app/transcription.py    # Bleed filtering, notes and percussion
+├── app/midi.py             # Individual and multitrack SMF export
+├── tests/                  # Failure, download and rendering checks
 ├── app/music_analysis.py   # BPM, key, and chord analysis
 ├── app/exports.py          # Mix, individual stems, and ZIP exports
 ├── requirements.txt        # Required Python dependencies

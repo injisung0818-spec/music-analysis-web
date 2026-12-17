@@ -4,6 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     OMP_NUM_THREADS=2 \
+    HF_HOME=/app/storage/models/huggingface \
+    TORCH_HOME=/app/storage/models/torch \
     MUSIC_ENABLE_DEMUCS=0
 
 ARG INSTALL_AUDIO_MODELS=0
