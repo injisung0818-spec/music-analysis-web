@@ -133,6 +133,7 @@ export default function App() {
   const [uploadFileName, setUploadFileName] = useState("");
   const [separationQuality, setSeparationQuality] = useState<SeparationQuality>("standard");
   const [separationEngine, setSeparationEngine] = useState<SeparationEngine | "">("");
+  const [includeMidi, setIncludeMidi] = useState(true);
   const [stemsOnly, setStemsOnly] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [exportFormat, setExportFormat] = useState<AudioFormat>("wav");
@@ -165,14 +166,18 @@ export default function App() {
 
   const soloActive = useMemo(() => Object.values(tracks).some((track) => track.solo), [tracks]);
   const duration = analysis?.duration ?? 0;
-  const bpm = analysis?.bpm && analysis.bpm > 0 ? analysis.bpm : 127;
+  const bpm = analysis?.bpm || 120;
   const beatLength = 60 / bpm;
-  const bar = Math.max(1, Math.floor(currentTime / (beatLength * 4)) + 1);
-  const beat = Math.max(1, Math.floor((currentTime % (beatLength * 4)) / beatLength) + 1);
+  const meter = analysis?.meter ?? 4;
+  const estimate = (field: string, value: string) => value && value !== "--" && analysis?.uncertain?.includes(field) ? value + "?" : value;
+  const bpmLabel = analysis?.bpm ? estimate("bpm", String(Math.round(bpm))) : "--";
+  const meterLabel = analysis?.meter && analysis.music_analysis ? estimate("meter", meter + "/4") : "--";
+  const bar = Math.max(1, Math.floor(currentTime / (beatLength * meter)) + 1);
+  const beat = Math.max(1, Math.floor((currentTime % (beatLength * meter)) / beatLength) + 1);
   const div = Math.max(1, Math.floor((currentTime % beatLength) / (beatLength / 4)) + 1);
-  const tick = Math.max(0, Math.floor(((currentTime % (beatLength / 4)) / (beatLength / 4)) * 120));
+  const tick = Math.max(0, Math.floor(((currentTime % (beatLength / 4)) / (beatLength / 4)) * 240));
   const analysisSkipped = analysis?.music_analysis === false;
-  const transportKey = analysisSkipped ? "--" : analysis ? `${analysis.key} ${modeLabel(analysis.mode)}` : "Cmin";
+  const transportKey = analysis?.key ? estimate("key", `${analysis.key} ${modeLabel(analysis.mode)}`) : "--";
   activeSongIdRef.current = activeSongId;
   const separationStatus = analysis?.separation_status ?? job?.separation_status;
   const separationError = analysis?.separation_error ?? job?.separation_error;
@@ -330,12 +335,12 @@ export default function App() {
       const beatRemainder = time % beatLength;
       if (beatIndex !== metronomeBeatRef.current && beatRemainder < 0.08) {
         metronomeBeatRef.current = beatIndex;
-        playMetronomeClick(beatIndex % 4 === 0);
+        playMetronomeClick(beatIndex % meter === 0);
       }
     }, 20);
 
     return () => window.clearInterval(timer);
-  }, [analysis, beatLength, isPlaying, metronomeOn]);
+  }, [analysis, beatLength, isPlaying, metronomeOn, meter]);
 
   useEffect(() => {
     if (!isPlaying || !lanesScrollRef.current || !rulerScrollRef.current) return;
@@ -372,7 +377,7 @@ export default function App() {
     activeSongIdRef.current = songId;
     setActiveSongId(songId);
     try {
-      const created = await uploadAudio(file, separationQuality, separationEngine, stemsOnly);
+      const created = await uploadAudio(file, separationQuality, separationEngine, stemsOnly, includeMidi);
       const existing = songs.find((song) => song.jobId === created.id);
       const targetId = existing?.id ?? songId;
       setSongs((prev) => sortSongs(prev
@@ -804,9 +809,9 @@ export default function App() {
           <Metric value={analysisSkipped ? "--" : String(beat)} label="BEAT" />
           <Metric value={analysisSkipped ? "--" : String(div)} label="DIV" />
           <Metric value={analysisSkipped ? "--" : String(tick).padStart(3, "0")} label="TICK" />
-          <Metric value={analysisSkipped ? "--" : String(Math.round(bpm))} label="TEMPO" />
-          <Metric value={transportKey} label="KEY" />
-          <Metric value="4/4" label="TIME" />
+          <Metric value={bpmLabel} label="TEMPO" />
+          <Metric value={transportKey.replace(" 장조", "").replace(" 단조", "m")} label="KEY" />
+          <Metric value={meterLabel} label="TIME" />
         </div>
 
         <div className="ml-auto inline-flex flex-none items-center gap-(--gap)">
@@ -1014,12 +1019,14 @@ export default function App() {
           <div className="editorTitle flex items-center gap-[16px] bg-[#212121] px-[18px] [border-bottom:1px_solid_var(--color-raised)]">
             <strong>{lyricsVisible ? "가사" : "분석"}</strong>
             <span>{analysis ? `${formatTime(analysis.duration)} · ${analysisSkipped ? "스템 분리만" : `${analysis.chords.length}개 코드 · ${analysis.beats.length}개 비트`}` : "분석 결과 대기 중"}</span>
+            {canPlayStems && <button className="resultAction ml-auto" onClick={openExportModal}>오디오 · MIDI 다운로드</button>}
           </div>
           {chordsVisible && <ChordTimeline analysis={analysis} currentTime={currentTime} onSeek={seek} />}
           {lyricsVisible && <LyricsPanel title={activeSongTitle} />}
           <div className="editorDetails flex flex-wrap items-center gap-[28px] px-[18px] py-[16px] text-secondary">
-            <span>BPM <strong>{analysis && !analysisSkipped ? Math.round(analysis.bpm) : "--"}</strong></span>
-            <span>KEY <strong>{analysis && !analysisSkipped ? `${analysis.key} ${modeLabel(analysis.mode)}` : "--"}</strong></span>
+            <span>BPM <strong>{bpmLabel}</strong></span>
+            <span>KEY <strong>{transportKey}</strong></span>
+            <span>TIME <strong>{meterLabel}</strong></span>
             <span>MIDI <strong>{analysis ? analysis.stems.filter((stem) => stem.midi_url).length : 0}</strong></span>
             <span>METRO <strong>{metronomeOn && !analysisSkipped ? "ON" : "OFF"}</strong></span>
             <span>LOOP <strong>{repeatOn ? "ON" : "OFF"}</strong></span>
@@ -1057,6 +1064,10 @@ export default function App() {
           separationQuality={separationQuality}
           separationEngine={separationEngine}
           stemsOnly={stemsOnly}
+          includeMidi={includeMidi}
+          onMidiChange={setIncludeMidi}
+          onOpenExport={openExportModal}
+          onDownload={(url, suffix, extension) => void downloadExport(url, suffix, extension)}
           uploadBusy={uploadBusy}
           onExportFormatChange={setExportFormat}
           onQualityChange={setSeparationQuality}
@@ -1132,7 +1143,7 @@ function TopPopovers({
         <div className="popover infoPopover">
           <strong>{songTitle}</strong>
           <span>{analysis ? formatTime(analysis.duration) : statusLabel(job?.status ?? "ready")}
-            {analysis && analysis.music_analysis !== false && ` · ${Math.round(analysis.bpm)} BPM · ${analysis.key} ${modeLabel(analysis.mode)}`}
+            {analysis && analysis.music_analysis !== false && ` · ${analysis.bpm ? Math.round(analysis.bpm) : "--"} BPM · ${analysis.key || "--"} ${modeLabel(analysis.mode)}`}
           </span>
           <small>메트로놈 {metronomeOn ? "켜짐" : "꺼짐"} · 연속 재생 {repeatOn ? "켜짐" : "꺼짐"}</small>
         </div>
@@ -1402,12 +1413,6 @@ function translateWarning(warning: string) {
   if (warning.includes("librosa analysis unavailable or failed")) {
     return "librosa가 설치되어 있지 않거나 분석에 실패해 임시 BPM/key/chord 분석 결과를 생성했습니다.";
   }
-  if (warning.includes("basic-pitch unavailable or failed")) {
-    return "basic-pitch가 설치되어 있지 않거나 MIDI 추출에 실패해 placeholder MIDI 파일을 생성했습니다.";
-  }
-  if (warning.includes("빠른 업로드 모드로 basic-pitch MIDI 추출을 건너뛰고")) {
-    return "빠른 업로드 모드로 MIDI 추출을 건너뛰고 placeholder MIDI 파일을 생성했습니다.";
-  }
   if (warning.includes("ffmpeg가 없어 stem WAV를 압축하지 않고 저장했습니다")) {
     return "ffmpeg가 없어 stem WAV를 압축하지 않고 저장했습니다.";
   }
@@ -1421,11 +1426,16 @@ function translateWarning(warning: string) {
 }
 
 function applyStemPalette(analysis: Analysis): Analysis {
+  const outdated = !analysis.midi_version && analysis.stems.some((stem) => stem.midi_url);
   return {
     ...analysis,
+    warnings: outdated
+      ? ["이전 서버의 MIDI는 검증할 수 없습니다. 서버를 재시작한 뒤 다시 업로드하세요."]
+      : analysis.warnings,
     chords: analysis.music_analysis === false ? [] : normalizeChordTimeline(analysis.chords, analysis.duration),
     stems: analysis.stems.map((stem) => ({
       ...stem,
+      midi_url: outdated ? null : stem.midi_url,
       color: STEM_COLORS[stem.name] ?? stem.color
     }))
   };
@@ -1584,7 +1594,7 @@ function formatTime(seconds: number) {
 function getCurrentChord(analysis: Analysis | null, time: number) {
   if (!analysis || !analysis.chords.length) return "--";
   const chord = analysis.chords.find((item) => time >= item.start && time < item.end) ?? analysis.chords[analysis.chords.length - 1];
-  return chord?.label ?? "--";
+  return chord ? chord.label + (chord.confidence < .7 ? "?" : "") : "--";
 }
 
 function clamp(value: number, min: number, max: number) {

@@ -327,7 +327,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #9fb0cb;
-  font-size: 29px;
+  font-size: clamp(16px, 1.25vw, 29px);
   font-weight: 400;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -861,10 +861,11 @@
   position: absolute;
   top: 9px;
   bottom: 9px;
-  min-width: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 34px;
+  border-right: 1px solid #648a8d;
   border-radius: 4px;
   color: #151515;
   background: #c7f1f4;
@@ -940,4 +941,72 @@
 .separationNotice.failed,
 .uploadStatus .separationNotice.failed {
   color: var(--color-failure);
+}
+
+.resultList {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.resultRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid #444;
+}
+
+.resultRow b {
+  min-width: 62px;
+}
+
+.resultRow small {
+  flex: 1 1 70px;
+  overflow-wrap: anywhere;
+  color: #c9c9c9;
+}
+
+.resultRow small.text-failure {
+  color: var(--color-failure);
+}
+
+.resultSummary {
+  padding-bottom: 14px;
+}
+
+.resultAction {
+  text-decoration: none;
+  line-height: 16px;
+  background: #333;
+  border: 1px solid #595959;
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: #eee;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.resultAction.primary {
+  background: #83e5ef;
+  color: #152d30;
+  font-weight: 700;
+}
+
+.resultAction:hover {
+  border-color: #83e5ef;
+}
+
+.resultAction:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.resultList p {
+  margin: 2px 0 0;
+  color: #ccc;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }

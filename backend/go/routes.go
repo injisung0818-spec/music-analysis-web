@@ -191,7 +191,7 @@ func (s *server) asset(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "파일을 찾을 수 없습니다.")
 		return
 	}
-	if entry.Separation == "unverified" {
+	if entry.Separation == "unverified" || strings.HasPrefix(name, "midi/") {
 		s.proxy.ServeHTTP(w, r)
 		return
 	}

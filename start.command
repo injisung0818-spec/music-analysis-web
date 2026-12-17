@@ -92,7 +92,7 @@ if [ ! -d "$BACKEND_VENV" ]; then
   "$PYTHON_COMMAND" -m venv "$BACKEND_VENV"
 fi
 
-if ! "$BACKEND_VENV/bin/python" -c "import fastapi, uvicorn, python_multipart, soundfile" >/dev/null 2>&1; then
+if ! "$BACKEND_VENV/bin/python" -c "import fastapi, uvicorn, python_multipart, soundfile, mido" >/dev/null 2>&1; then
   if ! confirm "Install the required backend packages in $BACKEND_VENV?"; then
     echo "The server needs the packages in backend/requirements.txt."
     exit 1
@@ -112,13 +112,17 @@ case "${MUSIC_ENABLE_DEMUCS:-1}" in
   0|false|no|off) echo "Demucs is disabled in this environment." ;;
   *)
     demucs_ready=0
-    if demucs_is_ready; then
+    echo "Local transcription uses the Basic Pitch model bundled with basic-pitch 0.4.0."
+    echo "Demucs caches downloaded weights under HF_HOME or TORCH_HOME (normally ~/.cache)."
+    if demucs_is_ready && "$BACKEND_VENV/bin/python" -c 'from importlib.metadata import version; import librosa; assert version("basic-pitch") == "0.4.0"' >/dev/null 2>&1; then
       demucs_ready=1
     else
-      echo "Demucs/PyTorch is missing or cannot run in $BACKEND_VENV."
+      echo "Some separation or MIDI packages are missing or outdated in $BACKEND_VENV."
       if confirm "Install the optional Demucs, analysis, and MIDI packages?"; then
         "$BACKEND_VENV/bin/python" -m pip install -r "$BACKEND_DIR/requirements-optional.txt" || true
         if demucs_is_ready; then demucs_ready=1; fi
+      elif demucs_is_ready; then
+        demucs_ready=1
       fi
     fi
     if [ "$demucs_ready" -eq 1 ]; then
@@ -144,7 +148,7 @@ if [ -z "${MUSIC_MLX_PYTHON:-}" ] && [ ! -x "$MLX_PYTHON" ]; then
   MLX_PYTHON="$BACKEND_VENV/bin/python"
 fi
 if "$MLX_PYTHON" -c 'from importlib.metadata import version; assert version("demucs-mlx") == "1.6.1"' >/dev/null 2>&1; then
-  echo "Fast (MLX) is available in $MLX_PYTHON."
+  echo "Fast (MLX) is available in $MLX_PYTHON. First use downloads weights to ${DEMUCS_MLX_CACHE_DIR:-~/.cache/demucs-mlx}."
 elif [[ "$(uname -m)" == "arm64" ]]; then
   echo "Fast (MLX) is optional. See the Apple Silicon instructions in README.md to enable it."
 fi

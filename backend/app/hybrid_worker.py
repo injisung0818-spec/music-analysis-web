@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await main.stem_worker.close()
         guard.cancel()
         with suppress(asyncio.CancelledError):
             await guard

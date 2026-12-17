@@ -18,6 +18,26 @@ ANALYSIS_SAMPLE_RATE = 22050
 CHROMA_HOP_LENGTH = 2048
 
 
+def estimate_meter(accents) -> tuple[int, bool]:
+    """Choose 3/4 or 4/4 only when a repeated accent pattern stands out."""
+    import numpy as np
+
+    if len(accents) < 12 or np.std(accents) < 1e-6:
+        return 4, True
+    scores = {}
+    for meter in (3, 4):
+        phases = [np.mean(accents[i::meter]) for i in range(meter)]
+        scores[meter] = (max(phases) - np.mean(accents)) / np.std(accents)
+    best = max(scores, key=scores.get)
+    uncertain = scores[best] < .45 or abs(scores[3] - scores[4]) < .2
+    return (4 if uncertain else best), uncertain
+
+
+def unknown_music(duration):
+    return {"duration": round(duration, 3), "bpm": 0, "key": "", "mode": "",
+            "beats": [], "chords": [], "meter": 4, "uncertain": ["bpm", "meter", "key"]}
+
+
 def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
     timings = {}
     started = perf_counter()
@@ -29,9 +49,22 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         duration = float(librosa.get_duration(y=y, sr=sr))
         timings["analysis_decode"] = perf_counter() - started
         started = perf_counter()
-        tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr, units="frames")
-        tempo_value = float(np.asarray(tempo).reshape(-1)[0]) if np.asarray(tempo).size else 120.0
+        if np.max(np.abs(y)) < .0001 or duration < .1:
+            return unknown_music(duration), timings, "음악 정보를 추정할 신호가 부족합니다."
+        onset = librosa.onset.onset_strength(y=y, sr=sr)
+        _, beat_frames = librosa.beat.beat_track(onset_envelope=onset, sr=sr, units="frames")
         beat_times = librosa.frames_to_time(beat_frames, sr=sr).tolist()
+        intervals = np.diff(beat_times)
+        tempo_value = 60 / np.mean(intervals) if len(intervals) >= 2 else 0
+        accents = np.array([max(onset[max(0, i-2):i+3]) for i in beat_frames])
+        meter, ambiguous = estimate_meter(accents)
+        uncertain = ["meter"] if ambiguous else []
+        # Strong subdivisions can make a half-time estimate equally plausible.
+        midpoints = (beat_frames[:-1] + beat_frames[1:]) // 2
+        offbeats = [max(onset[max(0, i-2):i+3]) for i in midpoints]
+        if (len(intervals) < 7 or np.std(intervals) > .08 * np.mean(intervals)
+                or (tempo_value < 110 and np.mean(offbeats) > .68 * np.mean(accents))):
+            uncertain.append("bpm")
         timings["bpm"] = perf_counter() - started
         started = perf_counter()
         try:
@@ -47,45 +80,39 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         chroma = normalize_chroma(chroma)
         timings["chroma"] = perf_counter() - started
         started = perf_counter()
-        key, mode = estimate_key(chroma)
+        key, mode, weak_key = estimate_key(chroma)
+        if weak_key:
+            uncertain.append("key")
         timings["key"] = perf_counter() - started
         started = perf_counter()
         chords = estimate_chords(chroma, sr, librosa, duration, CHROMA_HOP_LENGTH, beat_times)
         timings["chords"] = perf_counter() - started
         return {
             "duration": round(duration, 3),
-            "bpm": round(tempo_value, 2),
+            "bpm": round(float(tempo_value), 2),
+            "meter": meter, "uncertain": uncertain,
             "key": key,
             "mode": mode,
-            "beats": [{"time": round(float(t), 3), "index": i + 1} for i, t in enumerate(beat_times[:500])],
+            "beats": [{"time": round(float(t), 3), "index": i + 1} for i, t in enumerate(beat_times)],
             "chords": chords,
         }, timings, None
     except Exception as exc:
-        warning = f"librosa가 설치되어 있지 않거나 분석에 실패해 임시 BPM/key/chord 분석 결과를 생성했습니다. 상세: {exc}"
-        duration = soundfile.info(audio_wav).duration
-        bpm = 120.0
-        beat_step = 60.0 / bpm
-        beats = [{"time": round(i * beat_step, 3), "index": i + 1} for i in range(int(duration / beat_step))]
-        chords = mock_chords(duration)
-        return {
-            "duration": round(duration, 3),
-            "bpm": bpm,
-            "key": "C",
-            "mode": "major",
-            "beats": beats,
-            "chords": chords,
-        }, timings, warning
+        return unknown_music(soundfile.info(audio_wav).duration), timings, f"음악 분석 실패 · {exc}"
 
-def estimate_key(chroma) -> tuple[str, str]:
+
+def estimate_key(chroma) -> tuple[str, str, bool]:
     import numpy as np
 
     profile = np.mean(chroma, axis=1)
+    if np.std(profile) < 1e-6:
+        return "", "", True
     scores: list[tuple[float, str, str]] = []
     for i, name in enumerate(KEY_NAMES):
         scores.append((float(np.corrcoef(profile, np.roll(MAJOR_PROFILE, i))[0, 1]), name, "major"))
         scores.append((float(np.corrcoef(profile, np.roll(MINOR_PROFILE, i))[0, 1]), name, "minor"))
-    _, key, mode = max(scores, key=lambda item: item[0])
-    return key, mode
+    scores.sort(reverse=True)
+    score, key, mode = scores[0]
+    return key, mode, score < .55 or score - scores[1][0] < .08
 
 
 def normalize_chroma(chroma):
@@ -108,6 +135,7 @@ def estimate_chords(chroma, sr: int, librosa, duration: float, hop_length: int, 
     for start_time, end_time in zip(boundaries, boundaries[1:]):
         start = int(np.searchsorted(times, start_time, side="left"))
         end = int(np.searchsorted(times, end_time, side="right"))
+        start = min(start, frames - 1)
         segment = np.mean(chroma[:, start:max(start + 1, end)], axis=1)
         label, confidence = estimate_chord_label(segment)
         chords.append(
@@ -203,7 +231,7 @@ def merge_adjacent_chords(chords: list[dict]) -> list[dict]:
             merged[-1]["confidence"] = round((merged[-1]["confidence"] + chord["confidence"]) / 2, 3)
         else:
             merged.append(chord)
-    return merged[:120]
+    return merged
 
 
 def normalize_chords(chords: list[dict], duration: float) -> list[dict]:
@@ -225,16 +253,3 @@ def normalize_chords(chords: list[dict], duration: float) -> list[dict]:
     normalized[0]["start"] = 0.0
     normalized[-1]["end"] = round(duration, 3)
     return normalized
-
-
-def mock_chords(duration: float) -> list[dict]:
-    progression = ["C", "G", "Am", "F"]
-    chords = []
-    step = 4.0
-    t = 0.0
-    i = 0
-    while t < duration:
-        chords.append({"start": round(t, 3), "end": round(min(duration, t + step), 3), "label": progression[i % 4], "confidence": 0.5})
-        t += step
-        i += 1
-    return chords

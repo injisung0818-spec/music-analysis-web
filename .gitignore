@@ -14,3 +14,19 @@ backend/rust/target/
 backend/.hybrid-bin/
 /backend/backend.log
 /frontend/frontend.log
+
+# Local source media, renders, weights and inference caches
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.mid
+*.safetensors
+*.th
+*.onnx
+*.mlpackage/
+**/.cache/
+**/models/
+*.pt
+*.pth
+*.tflite

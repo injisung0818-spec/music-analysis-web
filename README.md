@@ -12,8 +12,6 @@
 
 직접 구현한 부분은 React 멀티트랙 플레이어, Go 작업 큐와 캐시, Python 오디오 처리 파이프라인, Rust 파형·필터 계산입니다. 스템 분리와 음표 추론에는 사전 학습된 Demucs와 Basic Pitch를 사용하고, 음악 특징 추출에는 librosa를 사용합니다.
 
-**60초 합성 음원의 반복 처리 시간 40.7% 단축** · Apple M5 16GB, MLX Standard, 실제 Basic Pitch MIDI, 캐시 미적중 기준입니다. [측정 조건과 결과](#성능-검증)
-
 ## 주요 기능
 
 | 기능             | 설명                                                                                                                           |
@@ -21,11 +19,11 @@
 | MP3 / WAV 업로드 | 두 형식의 오디오 파일을 업로드해 비동기 작업으로 처리합니다.                                                                   |
 | 6-스템 분리      | Demucs `htdemucs_6s`가 설치된 경우 보컬, 드럼, 베이스, 기타, 피아노, 기타(Other)로 분리합니다.                                 |
 | 음악 정보 분석   | `librosa` 기반으로 길이, BPM, 비트 그리드, 키/모드, 크로마 기반 코드 타임라인을 계산합니다.                                    |
-| MIDI 파일 생성   | Basic Pitch를 사용할 수 있으면 스템별 MIDI를 추출합니다. 기본 빠른 모드에서는 즉시 사용할 수 있는 placeholder MIDI를 만듭니다. |
+| MIDI 파일 생성 | 로컬 Basic Pitch와 드럼 타격 검출로 음표가 있는 파트별 MIDI 및 전체 멀티트랙 MIDI를 생성합니다. |
 | DAW형 플레이어   | 스템별 음소거·솔로·볼륨·팬, 파형 레인, 재생 위치, 메트로놈과 코드 표시를 제공합니다.                                           |
 | 라이브러리       | 브라우저 로컬 저장소를 이용해 작업 이름, 폴더, 고정 상태를 유지하고 이전 완료 작업을 다시 불러옵니다.                          |
-| 내보내기         | Instrumental, 전체·선택 믹스, 개별 스템, 스템 ZIP을 WAV·FLAC·M4A로 내보냅니다.                                          |
-| 저장 공간 최적화 | 분리된 PCM WAV를 보존하고, FLAC·M4A는 다운로드할 때 생성합니다.                            |
+| 내보내기         | Instrumental, 전체·선택 믹스, 개별 스템, 스템 ZIP을 WAV·MP3·FLAC·M4A로 내보냅니다.                                          |
+| 저장 공간 최적화 | 분리된 PCM WAV를 보존하고, MP3·FLAC·M4A는 다운로드할 때 생성합니다.                            |
 | 안전한 대체 동작 | 분리 실패 시 원인을 표시하고, 원본의 BPM·키·코드 분석은 계속합니다.                                                      |
 
 ## 로컬에서 체험하기
@@ -35,21 +33,21 @@
 - macOS, Linux 또는 Windows 환경
 - Python 3.11 (`start.command` 사용 시)
 - Node.js 20 이상 및 npm
-- `ffmpeg` 권장 — MP3 변환, 오디오 믹스, FLAC·M4A 내보내기에 사용
+- `ffmpeg` (libmp3lame 포함) — MP3 변환, 오디오 믹스, FLAC·M4A 내보내기에 사용
 
 ### 전체 기능 시연 (macOS)
 
-프로젝트 최상위에서 실행합니다. 처음 실행할 때 FFmpeg와 선택 분석 패키지 설치, Demucs 모델 준비 안내를 따릅니다. `MUSIC_FAST_UPLOAD=0`은 Basic Pitch 추론을 활성화합니다. [수동 설치 방법](#권장-분석-도구-설치)
+프로젝트 최상위에서 실행합니다. 처음 실행할 때 FFmpeg와 선택 분석 패키지 설치, Demucs 모델 준비 안내를 따릅니다. 업로드 창에서 MIDI 생성을 켜거나 끌 수 있습니다. [수동 설치 방법](#권장-분석-도구-설치)
 
 ```bash
-MUSIC_ENABLE_DEMUCS=1 MUSIC_FAST_UPLOAD=0 ./start.command
+MUSIC_ENABLE_DEMUCS=1 ./start.command
 ```
 
 1. `http://localhost:8282`에서 짧은 MP3·WAV를 업로드하고 **Standard** 품질로 분석합니다.
 2. 여섯 개 스템의 파형과 코드 타임라인이 표시되면 보컬이나 드럼을 솔로로 재생하고, 타임라인을 눌러 원하는 구간으로 이동합니다.
-3. 내보내기에서 **6개 스템 ZIP 다운로드**를 선택합니다. DAW에서 쓸 스템은 WAV 또는 FLAC으로 내보내고, 스템별 `.mid` 파일은 [작업 폴더](#결과물과-저장-위치)에서 확인합니다.
+3. **결과 다운로드**에서 각 파트의 WAV·MP3·MIDI를 받거나 **전체 ZIP**을 선택합니다. 기존 믹스와 스템 ZIP은 **믹스 · 선택한 파트 · 다른 형식**에 있습니다.
 
-`./start.command`만 실행하면 빠른 모드에서 자리 표시용 MIDI가 생성됩니다. 기본 Render 배포는 BPM·키·코드 분석을 제공하며 Demucs는 비활성화되어 있습니다. [배포 설정](#배포)
+기본 Render 배포는 BPM·키·코드 분석을 제공하며 Demucs는 비활성화되어 있습니다. [배포 설정](#배포)
 
 런처를 종료하면 이 스크립트가 시작한 서버도 함께 종료됩니다.
 
@@ -62,7 +60,7 @@ MUSIC_ENABLE_DEMUCS=1 MUSIC_FAST_UPLOAD=0 ./start.command
 cd backend
 python3.11 -m venv .venv311
 source .venv311/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt -r requirements-optional.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -93,6 +91,33 @@ macOS Apple Silicon에서는 Python 3.11과 네이티브 arm64 PyTorch를 사용
 backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(get_model("htdemucs_6s").sources)'
 ```
 
+### 로컬 MIDI 분석과 다운로드
+
+- Python 3.11 환경에서 위 두 requirements 파일을 모두 설치합니다. Basic Pitch 0.4.0은 가중치를 패키지에 포함합니다. Demucs는 준비 명령 또는 첫 실행에서 가중치를 내려받고 기본적으로 `~/.cache/huggingface/hub` 또는 `~/.cache/torch/hub/checkpoints`에 저장합니다. Docker의 기본 캐시 위치는 `/app/storage/models`입니다. MLX는 별도 캐시를 사용합니다.
+- 모델을 준비한 뒤 `HF_HUB_OFFLINE=1 ./start.command`로 Hugging Face의 온라인 확인을 생략할 수 있습니다. 분리와 전사는 서버에서 로컬로 실행하며 외부 추론 API를 호출하지 않습니다. Demucs 프로세스는 같은 엔진·장치로 연속 작업할 때 모델을 유지하고 장치 변경·취소·실패 시 재시작합니다. CUDA는 자동 감지하며 Mac은 분리 엔진에서 MPS나 MLX를 선택할 수 있습니다.
+- **MIDI 생성**은 기본으로 켜져 있습니다. 끄면 음악 정보와 오디오만 생성합니다. **스템만 분리**는 음악 정보도 생략합니다. 이전의 `MUSIC_FAST_UPLOAD` 설정은 사용하지 않습니다. API에서 `midi=true`이면 시간 기준을 얻기 위해 음악 분석도 진행합니다.
+- 각 파트는 실제 음표가 있을 때만 `vocals.mid`, `bass.mid`, `guitar.mid`, `drums.mid`, `piano.mid`, `other.mid`로 저장합니다. **전체 MIDI**는 성공한 파트만 모은 `all_tracks.mid`입니다. **박자 정렬**은 같은 이름에 `_quantized`가 붙습니다. **전체 ZIP**은 `GET /api/jobs/{job_id}/export/stems?mode=results`에서 WAV 6개, MP3 6개, 생성된 MIDI, analysis.json을 제공합니다.
+- 분석 응답에서 각 스템의 `midi_status`는 `ready`, `empty`, `failed`, `disabled` 중 하나입니다. `note_count`, `midi_reason`, `midi_url`, `quantized_midi_url`과 전체 링크 `all_midi_url`, `quantized_all_midi_url`을 확인할 수 있습니다. 검증할 수 없는 예전 MIDI는 숨기며 기존 오디오는 유지합니다.
+
+#### 타이밍과 정확도
+
+SMF Type 1, 960 PPQ를 사용합니다. 모든 트랙은 WAV의 0초부터 시작하고 끝의 쉼표까지 같은 길이를 유지합니다. 각 파일의 첫 트랙에 곡 전체의 평균 템포와 박자를 기록합니다. 정렬 버전은 측정한 인접 비트 사이의 16분음표와 셋잇단음표 중 가까운 위치로 어택을 이동합니다. 이동 한도는 35ms와 한 박의 7.5% 중 작은 값입니다. 음 길이는 가능한 한 보존하며 같은 음의 재타격 시 앞 음을 줄입니다.
+
+보컬은 가사 없는 단선율입니다. 베이스는 어택과 기본음·배음의 세기를 대조합니다. 두 파트에서 안정적인 피치 변화만 ±2반음 벤드로 기록합니다. 기타·피아노·Other는 동시 발음과 재타격을 허용합니다. 드럼은 주파수 대역별 어택과 감쇠로 킥·스네어·닫힌/열린 하이햇을 추정해 GM 채널 10에 기록합니다. 타브악보는 필요하지 않습니다.
+
+물음표와 `uncertain`은 불확실한 추정입니다. 박자 후보는 3/4와 4/4이며 불명확하면 4/4를 씁니다. 템포 미검출 시 120 BPM을 시간 변환 기준으로만 쓰고 정렬하지 않습니다. 코드 후보 점수가 0.7 미만이면 물음표를 표시합니다. 녹음별로 반속·배속, 템포 변화, 왜곡 기타, 약한 악기, 누음과 겹치는 타격에 오차가 생깁니다. 신호 세기와 상관도 필터는 누음을 완전히 제거하지 못하며 조용한 파트가 빠질 수 있습니다.
+
+#### 검증 재실행
+
+```bash
+cd backend
+source .venv311/bin/activate
+python -m unittest discover -s tests -v
+python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID
+```
+
+마지막 명령의 JOB_ID는 완료된 작업 ID로 바꿉니다. FluidSynth가 설치된 경우 `--source /path/song.mp3 --soundfont /path/GM.sf2`를 추가하면 두 버전을 임시 WAV로 합성하고 크로마 코사인 유사도와 양방향 50ms 이내 어택 일치율을 출력합니다. 정답 악보가 없어도 음높이 분포와 타이밍의 유사성을 점검할 수 있습니다.
+
 ## 사용 방법
 
 1. 업로드 창에서 Standard 또는 High Quality를 고르고 MP3/WAV 파일을 선택합니다. Standard는 shifts 1·overlap 0.25, High Quality는 shifts 3·overlap 0.50으로 분리합니다. High Quality는 처리 시간이 길고 개선 폭은 곡마다 다릅니다.
@@ -105,7 +130,7 @@ backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(g
 | 증상 | 확인 방법 |
 | --- | --- |
 | 스템이 표시되지 않음 | 작업 화면의 분리 오류를 확인하고, Demucs 활성화 여부와 `htdemucs_6s` 모델 설치 상태를 확인합니다. 분리에 실패해도 원본 BPM·키·코드 분석은 계속 시도합니다. |
-| MIDI가 자리 표시용으로 생성됨 | 기존 백엔드를 종료하고 `MUSIC_FAST_UPLOAD=0`으로 다시 실행합니다. 같은 Python 환경에 `basic-pitch`가 설치됐는지 확인합니다. 대체 결과의 이유는 작업 화면과 API의 `warnings`에 표시됩니다. |
+| MIDI가 표시되지 않음 | 내보내기에서 파트별 사유를 확인하세요. 모델 오류가 있으면 같은 가상환경에 requirements-optional.txt를 설치하고 서버를 재시작합니다. 이전 형식 작업은 다시 업로드해야 합니다. |
 | MP3 업로드 또는 믹스 내보내기 실패 | 백엔드를 실행하는 환경에서 `ffmpeg -version`을 실행해 FFmpeg가 설치되어 있고 PATH에서 찾을 수 있는지 확인합니다. |
 
 ## 시스템 아키텍처
@@ -133,6 +158,8 @@ flowchart TD
 | 단계별 캐시 | 입력 해시·엔진·모델·품질로 스템을 식별합니다. BPM·키·코드 분석은 별도로 캐시하며, 실제 MIDI는 같은 스템 WAV를 재사용하고 모델 정보와 체크섬이 일치할 때 재사용합니다. |
 
 ## 성능 검증
+
+아래 성능 수치는 이번 MIDI 전사 변경 전의 측정값입니다.
 
 Rust 하모닉 필터, Core ML MIDI 배치 추론, MIDI 캐시를 추가하기 전후를 비교했습니다. Apple M5 16GB에서 같은 합성 MP3를 MLX Standard와 실제 Basic Pitch MIDI 설정으로 처리한 결과입니다. 시간은 업로드부터 완료까지 3회 측정한 중앙값이며, 캐시 미적중은 기존 결과를 삭제한 뒤 다시 실행해 측정했습니다.
 
@@ -167,7 +194,9 @@ backend/storage/jobs/<job_id>/
     ├── bass.mid
     ├── guitar.mid
     ├── piano.mid
-    └── other.mid
+    ├── other.mid
+    ├── all_tracks.mid
+    └── *_quantized.mid
 ```
 
 분리 모델은 자체 샘플레이트와 채널 구성으로 출력합니다. 현재 모델에서 스테레오 44.1kHz 24비트 WAV 6개는 곡 1분당 약 95MB를 사용합니다. 변환 중간 파일과 내보내기 임시 파일은 정리되며, 저장된 WAV는 라이브러리에서 곡을 삭제할 때 제거됩니다.
@@ -178,10 +207,10 @@ backend/storage/jobs/<job_id>/
 
 ```bash
 brew install go rust
-MUSIC_BACKEND=hybrid MUSIC_FAST_UPLOAD=0 ./start.command
+MUSIC_BACKEND=hybrid ./start.command
 ```
 
-Go 1.24 이상과 Rust가 있으면 실행 스크립트가 Go API, Rust 파형 실행 파일과 Rust DSP 라이브러리를 빌드합니다. 이미 빌드한 파일도 사용할 수 있습니다. 위 명령은 실제 Basic Pitch MIDI 추출을 켭니다. 기본 실행 모드는 사용 가능한 하이브리드 백엔드를 선택하고, 준비가 되지 않은 경우 기존 FastAPI로 실행합니다. `MUSIC_BACKEND=python ./start.command`로 FastAPI를 직접 선택할 수 있습니다. 브라우저 주소는 [localhost:8282](http://localhost:8282/)입니다. 기존 백엔드가 8000번 포트에서 실행 중이면 종료한 뒤 모드를 변경하세요.
+Go 1.24 이상과 Rust가 있으면 실행 스크립트가 Go API, Rust 파형 실행 파일과 Rust DSP 라이브러리를 빌드합니다. 이미 빌드한 파일도 사용할 수 있습니다. 기본 실행 모드는 사용 가능한 하이브리드 백엔드를 선택하고, 준비가 되지 않은 경우 기존 FastAPI로 실행합니다. `MUSIC_BACKEND=python ./start.command`로 FastAPI를 직접 선택할 수 있습니다. 브라우저 주소는 [localhost:8282](http://localhost:8282/)입니다. 기존 백엔드가 8000번 포트에서 실행 중이면 종료한 뒤 모드를 변경하세요.
 
 | 위치 | 역할 |
 | --- | --- |
@@ -200,7 +229,7 @@ Go와 Python은 같은 저장소의 `job.json`과 결과 파일을 사용합니�
 curl -X POST http://127.0.0.1:8000/api/jobs/JOB_ID/cancel
 ```
 
-스템 캐시와 BPM·키·코드 캐시는 별개입니다. 입력과 분석 라이브러리 버전이 같다면 분리 엔진이나 품질을 바꾸어도 저장된 음악 분석을 재사용할 수 있습니다. Basic Pitch는 작업당 모델 하나를 여섯 스템에 사용합니다. Basic Pitch 0.4.0의 Core ML 경로는 한 번에 최대 8개 입력 창을 추론하고, 배치 실행에 실패하면 기존 단일 창 경로로 다시 시도합니다. 동일한 WAV를 재사용할 때는 모델·의존성 정보와 파일 체크섬이 일치하는 실제 MIDI도 재사용합니다.
+스템 캐시와 BPM·키·코드 캐시는 별개입니다. 입력과 분석 라이브러리 버전이 같다면 분리 엔진이나 품질을 바꾸어도 저장된 음악 분석을 재사용할 수 있습니다. Basic Pitch는 같은 Python 워커에서 요청 간 모델을 공유합니다. Basic Pitch 0.4.0의 Core ML 경로는 한 번에 최대 8개 입력 창을 추론하고, 배치 실행에 실패하면 기존 단일 창 경로로 다시 시도합니다. 동일한 WAV를 재사용할 때는 모델·의존성 정보와 파일 체크섬이 일치하는 실제 MIDI도 재사용합니다.
 
 `MUSIC_PARALLEL_ANALYSIS=long`은 120초 이상에서 원본 음악 분석과 스템 분리를 겹쳐 실행합니다. 120초 미만은 원본 분석을 분리 후 시작합니다. `0`으로 순차 실행을 강제하고 `1`로 모든 길이에 병렬 실행을 선택할 수 있습니다. 기존 Docker·Render 구성은 FastAPI를 계속 사용합니다.
 
@@ -249,7 +278,7 @@ Apple M5 16GB의 개발 환경에서 프로젝트 디스크 사용량이 **2,243
 
 세 엔진 모두 6개 스테레오 44.1kHz 24비트 PCM WAV를 채널당 2,646,000샘플로 출력했습니다. Standard에서 CPU 스템과 비교한 파형 SNR은 MPS 96.9–123.4dB, MLX 44.1–60.9dB였습니다. High Quality에서 같은 시프트 시드로 비교한 MLX 결과는 49.7–61.3dB였으며, 6개 파일의 길이와 포맷도 일치했습니다. SNR은 CPU 출력을 기준으로 한 파형 일치도입니다.
 
-MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은 0.32초였습니다. 180초 음원은 MLX에서 7.03초, 최대 6.56 GiB로 분리했습니다. 가속 모델은 작업마다 별도 프로세스에서 불러오고 종료 시 해제합니다. 모델 최초 다운로드 속도, 실제 Suno 음원의 청감 품질, 최대 길이 20분의 메모리 사용량은 미검증입니다.
+MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은 0.32초였습니다. 180초 음원은 MLX에서 7.03초, 최대 6.56 GiB로 분리했습니다. 이 수치는 기존 작업별 프로세스 구조에서 측정했습니다. 모델 최초 다운로드 속도, 실제 Suno 음원의 청감 품질, 최대 길이 20분의 메모리 사용량은 미검증입니다.
 
 초기 하이브리드 전환의 60초·180초 비교와 API 처리량은 [백엔드 벤치마크](backend/README.md#hybrid-release-validation)를 참고하세요.
 
@@ -257,11 +286,10 @@ MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은
 
 | 이름                 | 기본값            | 설명                                                                                                                       |
 | -------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `MUSIC_FAST_UPLOAD`  | `1`               | `1`이면 시간이 오래 걸리는 Basic Pitch 추론을 건너뛰고 placeholder MIDI를 생성합니다. 실제 MIDI 추출은 `0`으로 설정합니다. |
-| `MUSIC_STEM_BITRATE` | `256k` | 개별 스템 및 믹스 M4A의 AAC 비트레이트 |
-| `MUSIC_EXPORT_BITRATE` | 스템 비트레이트와 동일 | 믹스·Instrumental M4A에만 적용할 AAC 비트레이트 |
+| `MUSIC_STEM_BITRATE` | `256k` | 개별 스템 및 믹스 MP3·M4A 비트레이트 |
+| `MUSIC_EXPORT_BITRATE` | 스템 비트레이트와 동일 | 믹스·Instrumental MP3·M4A에 적용할 비트레이트 |
 | `MUSIC_ENABLE_DEMUCS` | 로컬 `1` / Docker·Render `0` | 분리 활성화 |
-| `MUSIC_DEMUCS_DEVICE` | `cpu` | 기본 PyTorch 추론 장치 |
+| `MUSIC_DEMUCS_DEVICE` | 미지정 | CUDA가 있으면 자동 선택하며 CPU 강제 시 cpu 지정 |
 | `MUSIC_SEPARATION_ENGINE` | `torch` | 서버 기본 엔진. `torch`, `mps`, `mlx` |
 | `MUSIC_MLX_PYTHON` | `backend/.venv-mlx/bin/python` | 별도 MLX 가상환경의 Python 경로 |
 | `DEMUCS_MLX_CACHE_DIR` | `~/.cache/demucs-mlx` | MLX 가중치 저장 경로 |
@@ -278,7 +306,7 @@ MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은
 
 ```bash
 cd backend
-MUSIC_FAST_UPLOAD=0 uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8000
 ```
 
 ## API 요약
@@ -291,8 +319,8 @@ MUSIC_FAST_UPLOAD=0 uvicorn app.main:app --reload --port 8000
 | `GET`    | `/api/jobs/{job_id}`                     | 진행 상태·경고 조회                                      |
 | `GET`    | `/api/jobs/{job_id}/analysis`            | 완료된 분석 데이터 조회                                  |
 | `GET`    | `/api/jobs/{job_id}/assets/{asset_path}` | stem 또는 MIDI 에셋 내려받기                             |
-| `GET`    | `/api/jobs/{job_id}/export/mix`          | 전체 스템 믹스 내보내기. `format=wav\|flac\|m4a`                                  |
-| `GET`    | `/api/jobs/{job_id}/export/stems`        | 반복 `stem` 파라미터, `mode=mix\|single\|zip`, `format=wav\|flac\|m4a`. ZIP에서 스템을 생략하면 전체 내보내기               |
+| `GET`    | `/api/jobs/{job_id}/export/mix`          | 전체 스템 믹스 내보내기. `format=wav\|mp3\|flac\|m4a`                                  |
+| `GET`    | `/api/jobs/{job_id}/export/stems`        | 반복 `stem` 파라미터, `mode=mix\|single\|zip\|results`, `format=wav\|mp3\|flac\|m4a`. ZIP에서 스템을 생략하면 전체 내보내기               |
 | `GET` | `/api/jobs/{job_id}/export/instrumental` | 보컬을 제외한 5개 스템 믹스. 기본 형식은 WAV |
 | `POST` | `/api/jobs/{job_id}/cancel` | Go 백엔드에서 대기 또는 실행 중인 작업 취소 |
 | `DELETE` | `/api/jobs/{job_id}`                     | 작업 결과와 업로드 원본 삭제                             |
@@ -322,6 +350,10 @@ backend/
 ├── app/hybrid_worker.py    # Go 백엔드의 Python 추론 워커
 ├── app/main.py             # FastAPI 모드 및 공유 API
 ├── app/processor.py        # 변환·분리·MIDI와 작업 오케스트레이션
+├── app/stem_worker.py      # 엔진별 Demucs 모델 재사용
+├── app/transcription.py    # 누음 판정, 음표와 드럼 타격 검출
+├── app/midi.py             # 개별·멀티트랙 MIDI와 박자 정렬
+├── tests/                  # 오류 처리 및 다운로드·렌더링 검증
 ├── app/music_analysis.py   # BPM·키·코드 분석
 ├── app/exports.py          # 믹스·개별 스템·ZIP 내보내기
 ├── requirements.txt        # 필수 Python 의존성

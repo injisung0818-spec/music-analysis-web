@@ -6,7 +6,7 @@ from pathlib import Path
 from separation import MLX_VERSION, MODEL
 
 
-def main() -> None:
+def load_separator():
     try:
         installed = version("demucs-mlx")
     except PackageNotFoundError:
@@ -14,16 +14,19 @@ def main() -> None:
     if installed != MLX_VERSION:
         sys.exit(f"demucs-mlx=={MLX_VERSION}이 필요합니다. 설치 버전 {installed}")
 
-    import mlx.core as mx
-    from demucs_mlx.api import Separator, save_audio
-    from demucs_mlx.audio import load_audio
+    from demucs_mlx.api import Separator
 
-    source, output, shifts, overlap = sys.argv[1:]
-    separator = Separator(
-        model=MODEL, shifts=int(shifts), overlap=float(overlap), progress=True,
+    return Separator(
+        model=MODEL, progress=True,
         batch_size=1, compile=False, attention_precision="fp32",
     )
-    print(f"Separating track {source}", flush=True)
+
+
+def separate(separator, source: str, output: str) -> None:
+    import mlx.core as mx
+    from demucs_mlx.api import save_audio
+    from demucs_mlx.audio import load_audio
+
     wav, _ = load_audio(source, sr=separator.samplerate, dtype="float32")
     # Match PyTorch Demucs's outer normalization and restore levels after inference.
     wav = wav[:separator.audio_channels]
@@ -39,7 +42,3 @@ def main() -> None:
         if not mx.all(mx.isfinite(stem)).item():
             raise RuntimeError(f"{name} 스템에 유한하지 않은 샘플이 있습니다.")
         save_audio(stem, output_dir / f"{name}.wav", samplerate=separator.samplerate, bits_per_sample=24)
-
-
-if __name__ == "__main__":
-    main()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -12,8 +13,8 @@ from fastapi import HTTPException
 
 from .processor import find_executable
 
-AudioFormat = Literal["wav", "flac", "m4a"]
-MEDIA_TYPES = {"wav": "audio/wav", "flac": "audio/flac", "m4a": "audio/mp4", "zip": "application/zip"}
+AudioFormat = Literal["wav", "flac", "m4a", "mp3"]
+MEDIA_TYPES = {"wav": "audio/wav", "mp3": "audio/mpeg", "flac": "audio/flac", "m4a": "audio/mp4", "zip": "application/zip"}
 LEGACY_SAMPLE_RATE = 44100
 
 
@@ -44,6 +45,8 @@ def codec_options(audio_format: AudioFormat, *, mix: bool = False) -> list[str]:
     bitrate = os.getenv("MUSIC_STEM_BITRATE", "256k")
     if mix:
         bitrate = os.getenv("MUSIC_EXPORT_BITRATE", bitrate)
+    if audio_format == "mp3":
+        return ["-c:a", "libmp3lame", "-b:a", bitrate]
     return ["-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart"]
 
 
@@ -75,7 +78,7 @@ def export_mix(paths: dict[str, Path], target: Path, audio_format: AudioFormat) 
     peak = float(peaks[-1]) if peaks else math.nan
     if math.isnan(peak) or peak == math.inf:
         raise HTTPException(500, "믹스의 피크 레벨을 확인할 수 없습니다.")
-    ceiling = -1.0 if audio_format == "m4a" else -0.1
+    ceiling = -1.0 if audio_format in {"m4a", "mp3"} else -0.1
     gain = min(0.0, ceiling - peak)
     ffmpeg_run([
         *inputs, "-filter_complex", f"{mix},volume={gain:.6f}dB[out]",
@@ -111,3 +114,30 @@ def export_zip(
             "Ableton: set the project tempo to the BPM above and turn Warp OFF for all imported stems.",
         ]
         archive.writestr(f"{folder}/tempo-info.txt", "\n".join(info) + "\n")
+
+
+def midi_files(root: Path, analysis: dict) -> list[Path]:
+    if analysis.get("midi_version") != 2 or analysis.get("separation_status") != "succeeded":
+        return []
+    root = root.resolve()
+    names = [s["name"] for s in analysis["stems"] if s.get("midi_status") == "ready"]
+    files = []
+    for name in [*names, "all_tracks"]:
+        for suffix in ("", "_quantized"):
+            path = root / "midi" / f"{name}{suffix}.mid"
+            if path.is_file() and not path.is_symlink() and path.resolve().parent == root / "midi":
+                files.append(path)
+    return files
+
+
+def export_results(paths: dict[str, Path], target: Path, analysis: dict, root: Path) -> None:
+    with zipfile.ZipFile(target, "w", allowZip64=True) as archive:
+        for name, source in paths.items():
+            for fmt in ("wav", "mp3"):
+                item = target.parent / f"{name}.{fmt}"
+                export_stem(source, item, fmt)
+                archive.write(item, f"{fmt}/{item.name}")
+                item.unlink()
+        for path in midi_files(root, analysis):
+            archive.write(path, f"midi/{path.name}")
+        archive.writestr("analysis.json", json.dumps(analysis, ensure_ascii=False, indent=2))

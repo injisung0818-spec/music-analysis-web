@@ -11,8 +11,6 @@ services:
       mountPath: /app/storage
       sizeGB: 10
     envVars:
-      - key: MUSIC_FAST_UPLOAD
-        value: "1"
       - key: MUSIC_ENABLE_DEMUCS
         value: "0"
       - key: MUSIC_MAX_UPLOAD_MB

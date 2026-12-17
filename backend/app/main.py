@@ -28,7 +28,7 @@ from .processor import (
     cleanup_failed_artifacts, demucs_installed, env_flag, find_executable, link_stem_wavs, now_iso, read_cached_music,
 )
 
-from .separation import Engine, MODEL as DEMUCS_MODEL, default_engine
+from .separation import Engine, MODEL as DEMUCS_MODEL, default_engine, stem_worker
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -288,6 +288,7 @@ async def run_server():
             await task
         except asyncio.CancelledError:
             pass
+        await stem_worker.close()
 
 
 app = FastAPI(title="Local Music Analysis MVP", lifespan=lifespan)
@@ -328,6 +329,14 @@ def read_analysis(state: JobState) -> dict:
     if state.status != "done" or not analysis_path.is_file():
         raise HTTPException(404, "분석 결과가 아직 준비되지 않았습니다.")
     analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+    analysis["results_export"] = True
+    if analysis.get("midi_version") != 2:
+        # Earlier jobs may contain a fixed, synthetic C4 in every part.
+        for stem in analysis.get("stems", []):
+            stem.update(midi_url=None, quantized_midi_url=None)
+        if analysis.get("midi_requested", True):
+            analysis["warnings"] = [w for w in analysis.get("warnings", []) if "placeholder" not in w]
+            analysis["warnings"].append("이전 작업의 MIDI는 검증할 수 없습니다. MIDI가 필요하면 다시 업로드하세요.")
     paths = resolve_stem_audio_paths(state, analysis)
     legacy = "separation_status" not in analysis
     fallback = legacy and any("fallback" in warning.lower() for warning in analysis.get("warnings", []))
@@ -343,8 +352,9 @@ def read_analysis(state: JobState) -> dict:
         analysis["separation_error"] = analysis.get("separation_error") or (
             "이 작업에는 확인 가능한 6개 스템 파일이 없습니다. 다시 업로드해 분리하세요."
         )
+        analysis.update(all_midi_url=None, quantized_all_midi_url=None)
         for stem in analysis.get("stems", []):
-            stem.update(audio_url=None, midi_url=None, waveform=[])
+            stem.update(audio_url=None, midi_url=None, quantized_midi_url=None, waveform=[])
     return analysis
 
 
@@ -365,7 +375,7 @@ def resolve_stem_audio_paths(state: JobState, analysis: dict) -> dict[str, Path]
 
 async def stem_download(
     job_id: str,
-    mode: Literal["mix", "zip", "single"],
+    mode: Literal["mix", "zip", "single", "results"],
     audio_format: AudioFormat,
     suffix: str,
     selected: list[str],
@@ -379,12 +389,14 @@ async def stem_download(
             raise HTTPException(409, analysis["separation_error"])
         available = resolve_stem_audio_paths(state, analysis)
         paths = {name: available[name] for name in selected}
-        extension = "zip" if mode == "zip" else audio_format
+        extension = "zip" if mode in {"zip", "results"} else audio_format
         filename = safe_download_name(state.original_filename, f"-{suffix}.{extension}")
         directory = Path(tempfile.mkdtemp(prefix=f"{job_id}-", dir=EXPORTS_DIR))
         output = directory / f"download.{extension}"
         try:
-            if mode == "zip":
+            if mode == "results":
+                await run_in_threadpool(exports.export_results, paths, output, analysis, Path(state.job_dir))
+            elif mode == "zip":
                 await run_in_threadpool(exports.export_zip, paths, output, Path(filename).stem, analysis, audio_format)
             elif mode == "single":
                 source = next(iter(paths.values()))
@@ -451,11 +463,17 @@ async def get_asset(job_id: str, asset_path: str) -> FileResponse:
     state = await store.get(job_id)
     root = Path(state.job_dir).resolve()
     target = (root / asset_path).resolve()
-    if not target.is_file() or root not in target.parents:
-        raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
-    if state.separation_status == "unverified" and target.is_relative_to(root / "stems"):
-        if read_analysis(state)["separation_status"] != "succeeded":
-            raise HTTPException(404, "확인된 스템 오디오가 없습니다.")
+    if state.status != "done" or not target.is_file() or root not in target.parents:
+        raise HTTPException(404, "파일을 찾을 수 없습니다.")
+    if asset_path.startswith("midi/"):
+        analysis = read_analysis(state)
+        if target not in exports.midi_files(root, analysis):
+            raise HTTPException(404, "확인된 MIDI가 없습니다.")
+        return FileResponse(target, media_type="audio/midi", filename=target.name)
+    if not re.fullmatch(r"stems/[a-z]+\.(wav|flac|m4a|mp3)", asset_path):
+        raise HTTPException(404, "파일을 찾을 수 없습니다.")
+    if state.separation_status == "unverified" and read_analysis(state)["separation_status"] != "succeeded":
+        raise HTTPException(404, "확인된 스템 오디오가 없습니다.")
     return FileResponse(target)
 
 
@@ -474,9 +492,11 @@ async def export_instrumental(job_id: str, format: AudioFormat = "wav") -> FileR
 async def export_stems(
     job_id: str,
     stem: Annotated[list[str] | None, Query()] = None,
-    mode: Literal["mix", "zip", "single"] = "mix",
+    mode: Literal["mix", "zip", "single", "results"] = "mix",
     format: AudioFormat | None = None,
 ) -> FileResponse:
+    if mode == "results":
+        return await stem_download(job_id, mode, "wav", "results", STEMS)
     if mode != "zip" and not stem:
         raise HTTPException(400, "내보낼 파트를 하나 이상 선택하세요.")
     selected = list(dict.fromkeys(stem or STEMS))

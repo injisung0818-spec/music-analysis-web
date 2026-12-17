@@ -5,11 +5,9 @@ import hashlib
 import json
 import os
 import shutil
-import struct
 import re
 import signal
 import sys
-from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import datetime, timezone
@@ -20,10 +18,9 @@ from typing import Literal, TypeVar
 
 import soundfile
 
-from .coreml_midi import write_coreml_midi
 from .midi_cache import cache_signature, mark_midi, reuse_midi
-from .music_analysis import analyze_music
-from .separation import Engine, SeparationPlan
+from .music_analysis import analyze_music, unknown_music
+from .separation import Engine, SeparationPlan, stem_worker
 
 from pydantic import BaseModel
 
@@ -119,10 +116,11 @@ class MusicProcessor:
             stem_paths: dict[str, Path] = {}
             stem_audio = None
             cached_stem_job = None
-            music_key = music_cache_key(digest) if state.music_analysis and digest and self.load_cached_music else None
+            need_music = state.music_analysis or state.midi
+            music_key = music_cache_key(digest) if need_music and digest and self.load_cached_music else None
             cached_music = await self.load_cached_music(music_key) if music_key and self.load_cached_music else None
             parallel = os.getenv("MUSIC_PARALLEL_ANALYSIS") == "long" and soundfile.info(converted).duration >= 120
-            if state.music_analysis and cached_music is None and (parallel or (
+            if need_music and cached_music is None and (parallel or (
                 os.getenv("MUSIC_PARALLEL_ANALYSIS") != "long" and env_flag("MUSIC_PARALLEL_ANALYSIS")
             )):
                 music_task = asyncio.create_task(finish_thread_on_cancel(analyze_music, converted))
@@ -138,10 +136,10 @@ class MusicProcessor:
             else:
                 state.separation_status = "succeeded"
             state.timings["separation"] = perf_counter() - started
-            message = "템포, 키, 코드 분석 중" if state.music_analysis else "스템 파형 생성 중"
+            message = "템포, 박자, 키, 코드 분석 중" if need_music else "스템 파형 생성 중"
             await self._set(state, "running", 0.55, message)
 
-            if state.music_analysis and music_task is None and cached_music is None:
+            if need_music and music_task is None and cached_music is None:
                 music_task = asyncio.create_task(finish_thread_on_cancel(analyze_music, converted))
             started = perf_counter()
             waveforms = await self._waveforms(stem_paths, state)
@@ -158,28 +156,48 @@ class MusicProcessor:
                 else:
                     state.music_cache_key = music_key
             else:
-                analysis = {"duration": round(soundfile.info(converted).duration, 3),
-                            "bpm": 0, "key": "", "mode": "", "beats": [], "chords": []}
-            midi_paths = {}
+                analysis = unknown_music(soundfile.info(converted).duration)
+            counts, errors = {}, {}
             if stem_paths and state.midi:
-                midi_dir.mkdir(exist_ok=True)
-                await self._set(state, "running", 0.76, "MIDI 추출 중")
                 started = perf_counter()
-                midi_paths = await self._extract_midi(stem_paths, midi_dir, state, cached_stem_job)
+                try:
+                    midi_dir.mkdir(exist_ok=True)
+                    duration = stem_audio["frames"] / stem_audio["sample_rate"]
+                    counts = await self._extract_midi(stem_paths, midi_dir, state, cached_stem_job,
+                                                      analysis, duration, errors)
+                except Exception as exc:
+                    errors.update({name: f"MIDI 처리 실패 · {exc}" for name in stem_paths})
+                state.warnings.extend(f"{name} · {error}" for name, error in errors.items())
+                if not analysis["bpm"]:
+                    state.warnings.append("템포 미검출 · MIDI 시간 기준은 120 BPM이며 원래 타이밍을 유지합니다.")
                 state.timings["midi"] = perf_counter() - started
+
+            def midi_url(name):
+                filename = f"{name}.mid"
+                if state.midi and (midi_dir / filename).is_file():
+                    return f"/api/jobs/{state.id}/assets/midi/{filename}"
+                return None
+
             await self._set(state, "running", 0.92, "결과 저장 중")
 
             started = perf_counter()
             stem_assets = []
             for stem in STEMS:
                 stem_path = stem_paths.get(stem)
-                midi_path = midi_paths.get(stem)
+                status = "disabled"
+                if state.midi:
+                    status = "failed" if stem in errors or not stem_path else "ready" if counts.get(stem) else "empty"
                 stem_assets.append(
                     {
                         "name": stem,
                         "color": STEM_COLORS[stem],
                         "audio_url": f"/api/jobs/{state.id}/assets/{stem_path.relative_to(job_dir)}" if stem_path else None,
-                        "midi_url": f"/api/jobs/{state.id}/assets/{midi_path.relative_to(job_dir)}" if midi_path else None,
+                        "midi_url": midi_url(stem),
+                        "quantized_midi_url": midi_url(f"{stem}_quantized"),
+                        "midi_status": status,
+                        "note_count": counts.get(stem, 0),
+                        "midi_reason": (errors.get(stem) or state.separation_error if status == "failed" else
+                                        "무음·누음 또는 신뢰할 수 있는 음표 없음" if status == "empty" else None),
                         "waveform": waveforms.get(stem, []),
                     }
                 )
@@ -199,7 +217,12 @@ class MusicProcessor:
                 "separation_engine": state.separation_engine,
                 "actual_separation_engine": state.actual_separation_engine,
                 "separation_cache_hit": state.separation_cache_hit,
-                "music_analysis": state.music_analysis,
+                "music_analysis": need_music,
+                "meter": analysis["meter"],
+                "uncertain": analysis["uncertain"],
+                "midi_version": 2,
+                "all_midi_url": midi_url("all_tracks"),
+                "quantized_all_midi_url": midi_url("all_tracks_quantized"),
                 "music_cache_hit": state.music_cache_hit,
                 "midi_requested": state.midi,
                 "separation_status": state.separation_status,
@@ -216,6 +239,8 @@ class MusicProcessor:
             state.timings["result_write"] = perf_counter() - started
             if stem_paths:
                 message = "6개 스템 분리 완료"
+                if state.midi:
+                    message += f" · MIDI {sum(bool(n) for n in counts.values())}개 파트"
             elif state.music_analysis:
                 message = "음악 분석 완료 · 스템 분리 실패"
             else:
@@ -241,7 +266,7 @@ class MusicProcessor:
         await self.update_job(state)
 
     async def _prepare_audio(self, source: Path, target: Path) -> Path:
-        if source.suffix.lower() == ".wav":
+        if source.suffix.lower() == ".wav" and not find_executable("ffmpeg"):
             target = source
         else:
             ffmpeg = find_executable("ffmpeg")
@@ -252,7 +277,7 @@ class MusicProcessor:
                 "-i", str(source), "-map", "0:a:0", "-t", str(MAX_DURATION + 1),
                 "-c:a", "pcm_s24le", str(target),
             ]
-            await self._run_command(cmd, "MP3 변환 실패", timeout=180)
+            await self._run_command(cmd, "오디오 디코딩 실패", timeout=180)
         try:
             info = soundfile.info(target)
         except (RuntimeError, OSError) as exc:
@@ -270,7 +295,7 @@ class MusicProcessor:
             raise RuntimeError("이 서버에서는 Demucs 스템 분리가 비활성화되어 있습니다.")
         requested = state.separation_engine
         try:
-            plan = SeparationPlan.build(requested)
+            plan = await asyncio.to_thread(SeparationPlan.build, requested)
         except RuntimeError as exc:
             if requested == "torch":
                 raise
@@ -322,7 +347,6 @@ class MusicProcessor:
                 await self._set(state, "running", 0.52, "저장된 6개 스템 재사용")
                 return published, metadata, cached_job
 
-        cmd, model_dir, env = plan.command(audio_wav, out_dir, shifts, overlap)
         inference_start = None
         launch = perf_counter()
         started = False
@@ -335,7 +359,7 @@ class MusicProcessor:
                 started = True
                 inference_start = perf_counter()
                 state.timings["model_startup"] = inference_start - launch
-                await self._set(state, "running", 0.18, "htdemucs_6s 스템 분리 중")
+                await self._set(state, "running", 0.18, "음원 분리 중 · htdemucs_6s")
             elif line == "Writing stems":
                 if inference_start is not None:
                     state.timings["inference"] = perf_counter() - inference_start
@@ -348,62 +372,37 @@ class MusicProcessor:
                 fraction = (completed_passes + percent / 100) / shifts
                 progress = min(0.51, 0.18 + 0.33 * fraction)
                 if progress - state.progress >= 0.02:
-                    await self._set(state, "running", progress, "htdemucs_6s 스템 분리 중")
+                    await self._set(state, "running", progress, "음원 분리 중 · htdemucs_6s")
 
         try:
-            await self._run_command(cmd, "Demucs 실행 실패", DEMUCS_TIMEOUT, report, env=env)
+            await stem_worker.run(plan, audio_wav, out_dir, shifts, overlap, report, DEMUCS_TIMEOUT)
         except (RuntimeError, OSError) as exc:
             stage = "스템 처리" if started else "Demucs 시작 또는 htdemucs_6s 모델 로드"
             raise RuntimeError(f"{stage} 실패 · {exc}") from exc
 
         await self._set(state, "running", 0.52, "6개 스템 WAV 검증 중")
-        paths = {name: model_dir / f"{name}.wav" for name in STEMS}
+        paths = {name: out_dir / f"{name}.wav" for name in STEMS}
         metadata = await finish_thread_on_cancel(validate_stem_wavs, paths, audio_wav)
         state.actual_separation_engine = plan.engine
         state.separation_cache_key = await cache_key()
         return publish_stem_wavs(paths, out_dir, stems_dir), metadata, None
 
-    async def _run_command(
-        self,
-        cmd: list[str],
-        error_message: str,
-        timeout: int,
-        report: Callable[[str], Awaitable[None]] | None = None,
-        *,
-        env: dict[str, str] | None = None,
-    ) -> None:
+    async def _run_command(self, cmd: list[str], error_message: str, timeout: int) -> None:
         process = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True, env=env,
+            start_new_session=True,
         )
-        assert process.stdout is not None
-        details: deque[str] = deque(maxlen=6)
-        pending = ""
         try:
-            async with asyncio.timeout(timeout):
-                while chunk := await process.stdout.read(4096):
-                    lines = re.split(r"[\r\n]", pending + chunk.decode("utf-8", errors="replace"))
-                    pending = lines.pop()[-4096:]
-                    for line in lines:
-                        if report:
-                            await report(line)
-                        if line.strip() and not re.search(r"\d+%\|", line):
-                            details.append(line.strip())
-                if pending.strip():
-                    details.append(pending.strip())
-                await process.wait()
+            output, _ = await asyncio.wait_for(process.communicate(), timeout=timeout)
         except TimeoutError as exc:
             raise RuntimeError(f"{error_message} · {timeout}초 실행 시간 제한을 초과했습니다.") from exc
         finally:
             if process.returncode is None:
-                try:
+                with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
                 await process.wait()
-
         if process.returncode:
-            detail = "\n".join(details)[-1200:] or f"종료 코드 {process.returncode}"
+            detail = output[-1200:].decode(errors="replace").strip() or f"종료 코드 {process.returncode}"
             raise RuntimeError(f"{error_message} · {detail}")
 
     async def _waveforms(self, paths: dict[str, Path], state: JobState) -> dict:
@@ -434,67 +433,40 @@ class MusicProcessor:
 
     async def _extract_midi(
         self, stem_paths: dict[str, Path], midi_dir: Path, state: JobState, cached_job: Path | None,
-    ) -> dict[str, Path]:
-        if env_flag("MUSIC_FAST_UPLOAD", True):
-            state.warnings.append("빠른 업로드 모드로 basic-pitch MIDI 추출을 건너뛰고 placeholder MIDI 파일을 생성했습니다.")
-            return write_placeholder_midis(midi_dir)
+        analysis: dict, duration: float, errors: dict[str, str],
+    ) -> dict[str, int]:
+        from .midi import write_midis
+        from .transcription import analyze_part, screen
 
+        await self._set(state, "running", .6, "음표 분석 · 무음과 누음 확인 중")
         signature = await finish_thread_on_cancel(cache_signature) if state.separation_cache_key else None
-        if cached_job is not None and signature:
-            reused = await finish_thread_on_cancel(
-                reuse_midi, cached_job / "midi", midi_dir, tuple(stem_paths), signature,
-            )
-            if reused:
-                await finish_thread_on_cancel(mark_midi, midi_dir, reused, signature)
-                return reused
+        if signature:
+            timing = (analysis["bpm"], analysis["meter"], analysis["beats"])
+            signature = hashlib.sha256(json.dumps((signature, timing)).encode()).hexdigest()
+        if cached_job and signature:
+            counts = await finish_thread_on_cancel(reuse_midi, cached_job / "midi", midi_dir, tuple(stem_paths), signature)
+            if counts:
+                await self._set(state, "running", .88, "MIDI 생성 · 검증된 결과 재사용")
+                await finish_thread_on_cancel(mark_midi, midi_dir, counts, signature)
+                return counts
 
-        try:
-            from basic_pitch import ICASSP_2022_MODEL_PATH
-            from basic_pitch.inference import Model, predict_and_save
+        gates = await finish_thread_on_cancel(screen, stem_paths, errors)
+        notes = {}
+        for index, (part, path) in enumerate(stem_paths.items()):
+            await self._set(state, "running", .63 + .04 * index, f"음표 분석 중 · {part} ({index + 1}/6)")
+            if part in errors:
+                continue
+            try:
+                notes[part] = await finish_thread_on_cancel(analyze_part, part, path, gates.get(part))
+            except Exception as exc:
+                errors[part] = f"음표 분석 실패 · {exc}"
 
-            model = await finish_thread_on_cancel(Model, ICASSP_2022_MODEL_PATH)
-            use_coreml_batch = False
-            if model.model_type == Model.MODEL_TYPES.COREML:
-                with suppress(PackageNotFoundError):
-                    use_coreml_batch = version("basic-pitch") == "0.4.0"
-            midi_paths = {}
-            all_generated = True
-            for stem, path in stem_paths.items():
-                target = midi_dir / f"{stem}.mid"
-                generated = midi_dir / f"{path.stem}_basic_pitch.mid"
-                if use_coreml_batch:
-                    try:
-                        await finish_thread_on_cancel(write_coreml_midi, path, generated, model)
-                    except Exception:
-                        # Retry this stem and subsequent stems via Basic Pitch's supported single-window path.
-                        use_coreml_batch = False
-                        generated.unlink(missing_ok=True)
-                    else:
-                        generated.replace(target)
-                        midi_paths[stem] = target
-                        continue
-                await finish_thread_on_cancel(
-                    predict_and_save,
-                    [str(path)],
-                    str(midi_dir),
-                    True,
-                    False,
-                    False,
-                    False,
-                    model,
-                )
-                if generated.exists():
-                    generated.replace(target)
-                else:
-                    all_generated = False
-                    write_minimal_midi(target, stem)
-                midi_paths[stem] = target
-            if signature and all_generated:
-                await finish_thread_on_cancel(mark_midi, midi_dir, midi_paths, signature)
-            return midi_paths
-        except Exception as exc:
-            state.warnings.append(f"basic-pitch가 설치되어 있지 않거나 MIDI 추출에 실패해 placeholder MIDI 파일을 생성했습니다. 상세: {exc}")
-            return write_placeholder_midis(midi_dir)
+        await self._set(state, "running", .88, "MIDI 생성 중 · 원본 타이밍과 박자 정렬")
+        await finish_thread_on_cancel(write_midis, midi_dir, notes, analysis, duration, errors)
+        counts = {name: len(events) for name, events in notes.items() if name not in errors}
+        if signature and not errors and any(counts.values()):
+            await finish_thread_on_cancel(mark_midi, midi_dir, counts, signature)
+        return counts
 
 
 async def stop_analysis(task: asyncio.Task | None) -> None:
@@ -510,13 +482,13 @@ def music_cache_key(digest: str) -> str | None:
         versions = tuple(version(name) for name in ("librosa", "numpy", "scipy", "soxr", "soundfile"))
     except PackageNotFoundError:
         return None
-    return hashlib.sha256(json.dumps(("music-analysis-v1", digest, versions)).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(("music-analysis-v3", digest, versions)).encode()).hexdigest()
 
 
 def read_cached_music(path: Path) -> dict | None:
     try:
         analysis = json.loads((path / "analysis.json").read_text())
-        fields = ("duration", "bpm", "key", "mode", "beats", "chords")
+        fields = ("duration", "bpm", "key", "mode", "beats", "chords", "meter", "uncertain")
         return {field: analysis[field] for field in fields}
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -618,31 +590,6 @@ def waveform_peaks(path: Path, points: int = 2400) -> list[float]:
     return peaks
 
 
-def write_minimal_midi(path: Path, track_name: str) -> None:
-    name = track_name.encode("ascii", errors="ignore")[:40]
-    events = bytearray()
-    events.extend(b"\x00\xff\x03")
-    events.extend(write_var_len(len(name)))
-    events.extend(name)
-    events.extend(b"\x00\xc0\x00")
-    events.extend(b"\x00\x90\x3c\x40")
-    events.extend(write_var_len(480))
-    events.extend(b"\x80\x3c\x00")
-    events.extend(b"\x00\xff\x2f\x00")
-    header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
-    track = b"MTrk" + struct.pack(">I", len(events)) + bytes(events)
-    path.write_bytes(header + track)
-
-
-def write_placeholder_midis(midi_dir: Path) -> dict[str, Path]:
-    midi_paths = {}
-    for stem in STEMS:
-        target = midi_dir / f"{stem}.mid"
-        write_minimal_midi(target, stem)
-        midi_paths[stem] = target
-    return midi_paths
-
-
 def remove_upload_source(source: Path) -> None:
     source.unlink(missing_ok=True)
     if source.parent.exists() and not any(source.parent.iterdir()):
@@ -659,20 +606,3 @@ def cleanup_failed_artifacts(job_dir: Path, source: Path) -> None:
     (job_dir / "analysis.json.tmp").unlink(missing_ok=True)
     shutil.rmtree(job_dir / "stems", ignore_errors=True)
     shutil.rmtree(job_dir / "midi", ignore_errors=True)
-
-
-def write_var_len(value: int) -> bytes:
-    buffer = value & 0x7F
-    value >>= 7
-    while value:
-        buffer <<= 8
-        buffer |= ((value & 0x7F) | 0x80)
-        value >>= 7
-    output = bytearray()
-    while True:
-        output.append(buffer & 0xFF)
-        if buffer & 0x80:
-            buffer >>= 8
-        else:
-            break
-    return bytes(output)
