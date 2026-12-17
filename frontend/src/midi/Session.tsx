@@ -1,0 +1,248 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
+import { ClipboardPaste, Copy, Magnet, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { clamp, durationTicks, pitchName, snap, timeMap, type Score } from "./model";
+import { entries, replaceNotes, type Change, type Entry } from "./editing";
+import { type Project, save } from "./storage";
+import { Player } from "./synth";
+import { PianoRoll } from "./PianoRoll";
+import { Modes } from "./Controls";
+import { Transport } from "./Transport";
+import { ExportMidi, Mixer } from "./Mixer";
+
+type Props = {
+  project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
+  dirty: MutableRefObject<boolean>; onSaved: () => void; report: (text: string) => void;
+};
+let serial = 0;
+const newId = () => "new-" + Date.now() + "-" + ++serial;
+const grids: Record<string, number> = {"1/4":1,"1/8":2,"1/16":4,"1/32":8,"1/4 셋잇단":1.5,"1/8 셋잇단":3,"1/16 셋잇단":6,"1/32 셋잇단":12};
+
+function Field({label, value, min, max, apply, disabled, mixed}: {
+  label: string; value: number; min: number; max: number; apply: (n: number) => void; disabled: boolean; mixed?: boolean;
+}) {
+  return <label>{label}<input type="number" key={mixed ? "mixed" : value} min={min} max={max} placeholder="여러 값" defaultValue={mixed ? "" : value} disabled={disabled}
+    onKeyDown={e => {
+      if (e.key === "Escape") e.currentTarget.value = mixed ? "" : String(value);
+      if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+    }}
+    onBlur={e => {
+      const n = e.target.valueAsNumber;
+      e.target.value = mixed ? "" : String(value);
+      if (Number.isInteger(n) && (mixed || n !== value)) apply(clamp(n, min, max));
+    }}/></label>;
+}
+
+export function Session({project, initialTime, menu, exit, dirty, report, onSaved}: Props) {
+  const [edit, setEdit] = useState(project.edit);
+  const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
+  const [saving, setSaving] = useState(false);
+  const [readonly, setReadonly] = useState(false);
+  const score = readonly ? project.original : edit;
+  const [past, setPast] = useState<Score[]>([]);
+  const [future, setFuture] = useState<Score[]>([]);
+  const [focus, setFocus] = useState("");
+  const [target, setTarget] = useState(score.tracks[0].id);
+  const [ids, select] = useState(new Set<string>());
+  const [clipboard, copy] = useState<Entry[]>([]);
+  const [grid, setGrid] = useState("1/16");
+  const [magnet, setMagnet] = useState(true);
+  const [draw, setDraw] = useState(false);
+  const [zoom, setZoom] = useState(104);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [position, setPosition] = useState(initialTime);
+  const [playing, setPlaying] = useState(false);
+  const player = useRef<Player>();
+  const selected = useMemo(() => entries(score, ids), [score, ids]);
+  const map = useMemo(() => timeMap(score.ppq, score.meta), [score.ppq, score.meta]);
+  const tick = map.ticks(position);
+  const length = useMemo(() => durationTicks(score), [score]);
+  const duration = Math.max(map.seconds(length), audioDuration);
+  useEffect(() => { if (position > duration) setPosition(duration); }, [position, duration]);
+  const step = magnet ? score.ppq / grids[grid] : 0;
+  const first = selected[0]?.note;
+
+  useEffect(() => {
+    const engine = new Player();
+    player.current = engine;
+    return () => { player.current = undefined; engine.close(); };
+  }, []);
+  useEffect(() => { player.current!.configure(score, map, focus); }, [score, map, focus]);
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    function update() {
+      const engine = player.current!;
+      setPosition(engine.time);
+      if (engine.playing) frame = requestAnimationFrame(update);
+      else setPlaying(false);
+    }
+    frame = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+
+  function toggle() {
+    const engine = player.current!;
+    if (engine.playing) {
+      engine.pause(engine.time);
+      setPosition(engine.time);
+    } else {
+      void engine.context.resume();
+      engine.start(position);
+    }
+    setPlaying(engine.playing);
+  }
+  function seek(time: number) {
+    const next = clamp(time, 0, duration);
+    setPosition(next);
+    const engine = player.current!;
+    if (engine.playing && next < duration) engine.start(next);
+    else { engine.pause(next); setPlaying(false); }
+  }
+  // Continuous range input should be undone as one gesture.
+  const sliding = useRef(false);
+  function commit(next: Score) {
+    if (readonly) return;
+    if (!sliding.current) setPast([...past.slice(-59),edit]);
+    sliding.current = document.activeElement instanceof HTMLInputElement && document.activeElement.type === "range";
+    setFuture([]);
+    setEdit(next);
+    dirty.current = next !== (saved ?? project.edit);
+    report("");
+  }
+  function travel(back: boolean) {
+    const stack = back ? past : future;
+    if (!stack.length || readonly) return;
+    const next = stack[stack.length-1];
+    setPast(back ? past.slice(0,-1) : [...past,edit]);
+    setFuture(back ? [...future,edit] : future.slice(0,-1));
+    setEdit(next);
+    dirty.current = next !== (saved ?? project.edit);
+    select(new Set());
+    report("");
+  }
+  function change(changes: Map<string, Change | null>, additions: Entry[] = []) {
+    if (readonly) return;
+    try {
+      commit(replaceNotes(edit, changes, additions));
+      if (additions.length) select(new Set(additions.map(x => x.note.id)));
+    } catch (e) { report((e as Error).message); }
+  }
+  function erase() {
+    if (ids.size && !readonly) {
+      change(new Map([...ids].map(id => [id, null])));
+      select(new Set());
+    }
+  }
+  function paste() {
+    if (!clipboard.length || readonly) return;
+    const start = clipboard.reduce((min, x) => Math.min(min, x.note.start), Infinity);
+    const offset = snap(tick, step, map) - start;
+    change(new Map(), clipboard.map(x => ({track: focus || x.track,
+      note: {...x.note, id:newId(), start:x.note.start + offset}})));
+  }
+  async function store() {
+    if (saving || readonly) return;
+    setSaving(true);
+    try {
+      await save({...project, edit, updated:Date.now()});
+      setSaved(edit);
+      onSaved();
+      report("");
+    } catch { report("저장 실패 · 브라우저의 저장 공간을 확인하고 MIDI를 다운로드하세요."); }
+    finally { setSaving(false); }
+  }
+  useEffect(() => { if (saved) dirty.current = edit !== saved; }, [saved, edit, dirty]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).matches("input,select,textarea") || e.isComposing) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.code;
+      if (k === "Space") toggle();
+      else if (k === "Delete" || k === "Backspace") erase();
+      else if (mod && k === "KeyZ") travel(!e.shiftKey);
+      else if (mod && k === "KeyY") travel(false);
+      else if (mod && k === "KeyS") void store();
+      else if (mod && k === "KeyC") copy(selected);
+      else if (mod && k === "KeyV") paste();
+      else if (mod && k === "KeyA") select(new Set(score.tracks.filter(t => !focus || focus === t.id)
+        .flatMap(t => t.notes.map(n => n.id))));
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const btn = (label: string, icon: ReactNode, run: () => void, disabled = false, active?: boolean) =>
+    <button title={label} aria-label={label} disabled={disabled} aria-pressed={active} onClick={run}>{icon}</button>;
+  const version = (original: boolean) => {
+    setReadonly(original); select(new Set()); setDraw(false); report("");
+  };
+  const velocity = (value: number) => change(new Map([...ids].map(id => [id, {velocity:value}])));
+  const singleOff = readonly || selected.length !== 1;
+  return <>
+    <header className="msBar">
+      <Modes midi toggle={() => exit(position)}/>{menu}
+      <div className="msGroup">
+        <button aria-pressed={readonly} onClick={() => version(true)}>{project.jobId ? "자동 분석" : "가져온 원본"}</button>
+        <button aria-pressed={!readonly} onClick={() => version(false)}>내 편집본</button>
+      </div>
+      <span className="msStatus">{readonly ? "읽기 전용" : saved === edit ? "저장됨" : edit === project.edit && !saved ? "브라우저 저장" : "저장 안 됨"}</span>
+      <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
+      <ExportMidi score={score} name={project.name}/>
+    </header>
+    <Transport player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
+      stop={() => {player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
+    <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
+      onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
+      onKeyUp={() => { sliding.current = false; }}>
+      <Mixer score={score} focus={focus} name={project.name} readonly={readonly}
+        choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
+        update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
+      <section className="msMain">
+        <div className="msBar msTools">
+          {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
+          {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
+          <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
+            onChange={e => setTarget(e.target.value)}>
+            {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <i/>
+          {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
+          <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
+            {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
+          </select>
+          <i/>
+          {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
+          {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+          {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
+          {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
+          {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
+          <span style={{marginLeft:"auto"}}/>
+          {btn("축소", <ZoomOut/>, () => setZoom(zoom / 1.5), zoom <= 18)}
+          {btn("확대", <ZoomIn/>, () => setZoom(zoom * 1.5), zoom >= 720)}
+        </div>
+        <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
+          end={Math.max(length,map.ticks(duration))} edit={change}
+          add={(start, pitch) => change(new Map(), [{track:target, note:{
+            id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
+          }}])}/>
+        <footer className="msBar msInspect">
+          {first ? <>
+            <b>{ids.size > 1 ? ids.size + "개 선택" : pitchName(first.pitch, score.tracks.find(t => t.id === selected[0].track)?.channel === 9)}</b>
+            <Field label="음높이" value={first.pitch} min={0} max={127} disabled={singleOff}
+              apply={pitch => change(new Map([[first.id,{pitch}]]))}/>
+            <Field label="시작 틱" value={first.start} min={0} max={0xffffff} disabled={singleOff}
+              apply={start => change(new Map([[first.id,{start}]]))}/>
+            <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
+              apply={length => change(new Map([[first.id,{length}]]))}/>
+            <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
+            <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
+          </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
+            "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
+          <small>{score.ppq} PPQ</small>
+        </footer>
+      </section>
+    </div>
+  </>;
+}

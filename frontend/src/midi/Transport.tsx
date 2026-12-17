@@ -1,0 +1,73 @@
+import { useEffect, useState, type MutableRefObject } from "react";
+import { Paperclip, Pause, Play, Square } from "lucide-react";
+import { exportMixUrl } from "../api";
+import { clockText, type TimeMap } from "./model";
+import { FileInput } from "./Controls";
+import { type Mix, type Player } from "./synth";
+import { loadAudio, saveAudio, type Project } from "./storage";
+
+type Props = {
+  player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
+  toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
+  report: (text: string) => void; onReference: (seconds: number) => void;
+};
+export function Transport(p: Props) {
+  const {project, map, position} = p;
+  const [mix, setMix] = useState<Mix>("midi");
+  const [loading, setLoading] = useState(false);
+  const [source, setSource] = useState<"원음" | "스템 믹스" | "연결 음원">();
+  const [ready, setReady] = useState(false);
+  const tick = map.ticks(position);
+  const meter = map.meter(tick);
+  useEffect(() => {
+    let active = true;
+    loadAudio(project.id).catch(() => undefined).then(audio => {
+      if (active) setSource(audio ? "원음" : project.jobId ? "스템 믹스" : undefined);
+    });
+    return () => { active = false; };
+  }, [project]);
+  async function change(mode: Mix, file?: File) {
+    if (loading || !p.player.current) return;
+    const player = p.player.current;
+    setLoading(true);
+    try {
+      if (mode !== "midi" && (!ready || file)) {
+        let blob = file ?? await loadAudio(project.id).catch(() => undefined);
+        if (!blob && project.jobId) {
+          const res = await fetch(exportMixUrl(project.jobId, "mp3"));
+          if (!res.ok) throw Error();
+          blob = await res.blob();
+          setSource("스템 믹스");
+        }
+        if (!blob) throw Error();
+        const duration = await player.setReference(blob);
+        p.onReference(duration);
+        setReady(true);
+        if (file) {
+          setSource("연결 음원");
+          await saveAudio(project.id, file).catch(() => p.report("음원을 이 브라우저에 저장하지 못했습니다."));
+        }
+      }
+      player.setMix(mode);
+      setMix(mode);
+    } catch { p.report("비교 음원을 열 수 없습니다. WAV 또는 MP3를 연결하세요."); }
+    finally { setLoading(false); }
+  }
+  const playing = p.player.current?.playing;
+  return <section className="msBar msTransport">
+    <button className="primary" aria-label={playing ? "일시정지" : "재생"} onClick={p.toggle}>{playing ? <Pause/> : <Play/>}</button>
+    <button aria-label="정지" title="정지" onClick={p.stop}><Square/></button>
+    <strong>{clockText(position)}</strong>
+    <input type="range" min={0} max={p.duration} step=".001" value={position} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
+    <span>{clockText(p.duration)}</span>
+    <b>{Number((6e7 / map.tempo(tick).us).toFixed(1))} BPM</b>
+    <b>{meter.beats}/{meter.denominator}</b>
+    <div className="msGroup">
+      {(["midi","audio","both"] as const).map(m => <button key={m} disabled={loading || (m !== "midi" && !source)}
+        aria-pressed={m === mix} onClick={() => change(m)}>{m === "midi" ? "MIDI" : m === "audio" ? source ?? "원음" : "함께"}</button>)}
+    </div>
+    <FileInput label="비교 음원 연결 · 브라우저에 저장" accept="audio/*,.wav,.mp3" read={file => change("both",file)}>
+      <Paperclip/>{loading ? "준비 중" : "음원 연결"}
+    </FileInput>
+  </section>;
+}
