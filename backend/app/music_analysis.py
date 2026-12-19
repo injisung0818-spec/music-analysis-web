@@ -35,6 +35,7 @@ def estimate_meter(accents) -> tuple[int, bool]:
 
 def unknown_music(duration):
     return {"duration": round(duration, 3), "bpm": 0, "key": "", "mode": "",
+            "confidence": {"bpm": 0, "key": 0}, "candidates": {},
             "beats": [], "chords": [], "meter": 4, "uncertain": ["bpm", "meter", "key"]}
 
 
@@ -55,15 +56,16 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         _, beat_frames = librosa.beat.beat_track(onset_envelope=onset, sr=sr, units="frames")
         beat_times = librosa.frames_to_time(beat_frames, sr=sr).tolist()
         intervals = np.diff(beat_times)
-        tempo_value = 60 / np.mean(intervals) if len(intervals) >= 2 else 0
+        tempo_value, bpm_score, tempos = compare_tempo(beat_times, onset, sr)
         accents = np.array([max(onset[max(0, i-2):i+3]) for i in beat_frames])
         meter, ambiguous = estimate_meter(accents)
         uncertain = ["meter"] if ambiguous else []
         # Strong subdivisions can make a half-time estimate equally plausible.
         midpoints = (beat_frames[:-1] + beat_frames[1:]) // 2
         offbeats = [max(onset[max(0, i-2):i+3]) for i in midpoints]
-        if (len(intervals) < 7 or np.std(intervals) > .08 * np.mean(intervals)
-                or (tempo_value < 110 and np.mean(offbeats) > .68 * np.mean(accents))):
+        if len(intervals) and tempo_value < 110 and np.mean(offbeats) > .68 * np.mean(accents):
+            bpm_score = min(bpm_score, .45)
+        if bpm_score < .6:
             uncertain.append("bpm")
         timings["bpm"] = perf_counter() - started
         started = perf_counter()
@@ -80,8 +82,8 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         chroma = normalize_chroma(chroma)
         timings["chroma"] = perf_counter() - started
         started = perf_counter()
-        key, mode, weak_key = estimate_key(chroma)
-        if weak_key:
+        key, mode, key_score, keys = compare_keys(chroma)
+        if key_score < .6:
             uncertain.append("key")
         timings["key"] = perf_counter() - started
         started = perf_counter()
@@ -90,6 +92,8 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         return {
             "duration": round(duration, 3),
             "bpm": round(float(tempo_value), 2),
+            "confidence": {"bpm": bpm_score, "key": key_score},
+            "candidates": {"bpm": tempos, "key": keys},
             "meter": meter, "uncertain": uncertain,
             "key": key,
             "mode": mode,
@@ -100,19 +104,65 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         return unknown_music(soundfile.info(audio_wav).duration), timings, f"음악 분석 실패 · {exc}"
 
 
-def estimate_key(chroma) -> tuple[str, str, bool]:
+def compare_tempo(times, onset, sr):
+    """Reject isolated missed beats without changing the detected beat grid."""
+    import librosa
+    import numpy as np
+
+    intervals = np.diff(times)
+    if len(intervals) < 2:
+        return 0, 0, {}
+    mean = 60 / np.mean(intervals)
+    # Average regular intervals to smooth frame rounding and reject missed beats.
+    median = np.median(intervals)
+    regular = np.abs(intervals / median - 1) < .2
+    # Fit a straight beat grid to regular intervals to reduce endpoint jitter.
+    grid = np.cumsum(np.r_[0., intervals[regular]])
+    stable = 60 / np.polyfit(np.arange(len(grid)), grid, 1)[0] if len(grid) > 2 else mean
+    corr = librosa.autocorrelate(onset - np.mean(onset), max_size=int(sr * 1.5 / 512) + 1)
+    first = int(sr * 60 / (512 * 240)) + 1
+    pulse = 0
+    if len(corr) > first and corr[0] > 0:
+        lag = first + int(np.argmax(corr[first:]))
+        if corr[lag] > 0:
+            pulse = 60 * sr / (512 * lag)
+    agreement = abs(pulse / stable - 1) < .05
+    # A pulse at half/double time supports the period but not its metrical level.
+    related = any(abs(pulse / stable / ratio - 1) < .05 for ratio in (.5, 1, 2))
+    selected = stable if regular.mean() >= .8 and related else mean
+    score = min(1, len(intervals) / 16) * regular.mean() * (1 if agreement else .55)
+    values = {"beat_mean": mean, "grid_fit": stable, "onset": pulse}
+    return float(selected), round(float(score), 2), {k: round(float(v), 2) for k, v in values.items()}
+
+
+def compare_keys(chroma):
+    """Combine Krumhansl-Kessler and Temperley pitch-class correlations."""
     import numpy as np
 
     profile = np.mean(chroma, axis=1)
     if np.std(profile) < 1e-6:
-        return "", "", True
-    scores: list[tuple[float, str, str]] = []
-    for i, name in enumerate(KEY_NAMES):
-        scores.append((float(np.corrcoef(profile, np.roll(MAJOR_PROFILE, i))[0, 1]), name, "major"))
-        scores.append((float(np.corrcoef(profile, np.roll(MINOR_PROFILE, i))[0, 1]), name, "minor"))
-    scores.sort(reverse=True)
-    score, key, mode = scores[0]
-    return key, mode, score < .55 or score - scores[1][0] < .08
+        return "", "", 0, {}
+    profiles = {
+        "KK": (MAJOR_PROFILE, MINOR_PROFILE),
+        "Temperley": ([5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4],
+                      [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4]),
+    }
+    labels = [(key, mode) for key in KEY_NAMES for mode in ("major", "minor")]
+    scores = []
+    candidates = {}
+    for name, pair in profiles.items():
+        templates = [np.roll(row, shift) for shift in range(12) for row in pair]
+        correlations = np.corrcoef([profile, *templates])[0, 1:]
+        scores.append(correlations)
+        candidates[name] = " ".join(labels[np.argmax(correlations)])
+    combined = np.mean(scores, axis=0)
+    best, second = np.argsort(-combined)[:2]
+    margin = combined[best] - combined[second]
+    strength = min(max(0, combined[best]), margin / .15, 1)
+    if len(set(candidates.values())) > 1:
+        strength = min(strength, .5)
+    key, mode = labels[best]
+    return key, mode, round(float(strength), 2), candidates
 
 
 def normalize_chroma(chroma):
