@@ -220,6 +220,8 @@ class MusicProcessor:
                 "music_analysis": need_music,
                 "meter": analysis["meter"],
                 "uncertain": analysis["uncertain"],
+                "confidence": analysis["confidence"],
+                "candidates": analysis["candidates"],
                 "midi_version": 2,
                 "all_midi_url": midi_url("all_tracks"),
                 "quantized_all_midi_url": midi_url("all_tracks_quantized"),
@@ -482,13 +484,13 @@ def music_cache_key(digest: str) -> str | None:
         versions = tuple(version(name) for name in ("librosa", "numpy", "scipy", "soxr", "soundfile"))
     except PackageNotFoundError:
         return None
-    return hashlib.sha256(json.dumps(("music-analysis-v3", digest, versions)).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(("music-analysis-v4", digest, versions)).encode()).hexdigest()
 
 
 def read_cached_music(path: Path) -> dict | None:
     try:
         analysis = json.loads((path / "analysis.json").read_text())
-        fields = ("duration", "bpm", "key", "mode", "beats", "chords", "meter", "uncertain")
+        fields = ("duration", "bpm", "key", "mode", "beats", "chords", "meter", "uncertain", "confidence", "candidates")
         return {field: analysis[field] for field in fields}
     except (OSError, ValueError, KeyError, TypeError):
         return None

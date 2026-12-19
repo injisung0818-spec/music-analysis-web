@@ -102,3 +102,10 @@ async function readableError(response: Response): Promise<string> {
     return text || response.statusText;
   }
 }
+
+
+export async function reanalyzeSong(id: string): Promise<Analysis> {
+  const response = await fetch(`${API_BASE}/api/jobs/${id}/reanalyze`, { method: "POST" });
+  if (!response.ok) throw new Error(await readableError(response));
+  return response.json();
+}

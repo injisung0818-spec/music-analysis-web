@@ -44,6 +44,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.get("/api/health")(main.health)
 app.get("/api/jobs/{job_id}/analysis")(main.get_analysis)
+app.post("/api/jobs/{job_id}/reanalyze")(main.reanalyze_job)
 app.get("/api/jobs/{job_id}/assets/{asset_path:path}")(main.get_asset)
 app.get("/api/jobs/{job_id}/export/mix")(main.export_mix)
 app.get("/api/jobs/{job_id}/export/instrumental")(main.export_instrumental)

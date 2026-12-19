@@ -66,6 +66,8 @@ func (s *server) jobAction(w http.ResponseWriter, r *http.Request) {
 	switch r.PathValue("action") {
 	case "delete":
 		s.delete(w, r)
+	case "reanalyze":
+		s.delegate(w, r)
 	case "cancel":
 		s.cancel(w, r)
 	default:

@@ -1,3 +1,4 @@
+import { MusicCorrection, corrected, type Correction } from "./MusicCorrection";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { ModeSwitch } from "./midi/ModeSwitch";
 import { jobKey, saveAudio } from "./midi/storage";
@@ -6,7 +7,7 @@ import { ChordTimeline, RegionLane, Ruler } from "./Timeline";
 import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from "./labels";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio } from "./api";
+import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio, reanalyzeSong } from "./api";
 import { MasterVolume } from "./MasterVolume";
 import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQuality, SeparationStatus, StemName, TrackState } from "./types";
 import iconBass from "./assets/figma-icons/bass.svg";
@@ -93,6 +94,7 @@ type LibraryFolder = {
 };
 
 type LibrarySong = {
+  correction?: Correction;
   id: string;
   jobId: string | null;
   title: string;
@@ -110,12 +112,13 @@ type LibraryMetadata = {
     title?: string;
     folderId?: string | null;
     pinned?: boolean;
+    correction?: Correction;
   }>;
 };
 
 export default function App() {
   const [job, setJob] = useState<JobResponse | null>(null);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [rawAnalysis, setAnalysis] = useState<Analysis | null>(null);
   const [tracks, setTracks] = useState(INITIAL_TRACKS);
   const [selectedStem, setSelectedStem] = useState<StemName>("bass");
   const [isPlaying, setIsPlaying] = useState(false);
@@ -153,6 +156,7 @@ export default function App() {
   const [repeatOn, setRepeatOn] = useState(false);
   const [audioVolume, setAudioVolume] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [reanalyzing, setReanalyzing] = useState<string | null>(null);
   const uploadInFlightRef = useRef(false);
   const activeSongIdRef = useRef<string | null>(null);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
@@ -169,12 +173,14 @@ export default function App() {
   const syncingScrollRef = useRef(false);
 
   const soloActive = useMemo(() => Object.values(tracks).some((track) => track.solo), [tracks]);
+  const correction = songs.find(song => song.id === activeSongId)?.correction;
+  const analysis = useMemo(() => corrected(rawAnalysis, correction), [rawAnalysis, correction]);
   const duration = analysis?.duration ?? 0;
   const bpm = analysis?.bpm || 120;
   const beatLength = 60 / bpm;
   const meter = analysis?.meter ?? 4;
   const estimate = (field: string, value: string) => value && value !== "--" && analysis?.uncertain?.includes(field) ? value + "?" : value;
-  const bpmLabel = analysis?.bpm ? estimate("bpm", String(Math.round(bpm))) : "--";
+  const bpmLabel = analysis?.bpm ? estimate("bpm", String(bpm)) : "--";
   const meterLabel = analysis?.meter && analysis.music_analysis ? estimate("meter", meter + "/4") : "--";
   const bar = Math.max(1, Math.floor(currentTime / (beatLength * meter)) + 1);
   const beat = Math.max(1, Math.floor((currentTime % (beatLength * meter)) / beatLength) + 1);
@@ -501,6 +507,22 @@ export default function App() {
     setOpenSongMenuId(null);
   }
 
+  async function reanalyze(song: LibrarySong) {
+    if (!song.jobId || reanalyzing) return;
+    setOpenSongMenuId(null);
+    setReanalyzing(song.id);
+    setError(null);
+    try {
+      const result = applyStemPalette(await reanalyzeSong(song.jobId));
+      setSongs(prev => prev.map(row => row.id === song.id ? { ...row, analysis: result } : row));
+      if (activeSongIdRef.current === song.id) setAnalysis(result);
+    } catch (err) {
+      setError(normalizeErrorMessage(err));
+    } finally {
+      setReanalyzing(null);
+    }
+  }
+
   async function removeSong(songId: string) {
     const song = songs.find((item) => item.id === songId);
     if (!song) return;
@@ -783,7 +805,7 @@ export default function App() {
         <SongRow
           id={song.id}
           label={song.title}
-          subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
+          subtitle={reanalyzing === song.id ? "다시 분석 중…" : song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
           pinned={song.pinned}
           loading={song.restoring}
           nested={nested}
@@ -797,12 +819,21 @@ export default function App() {
             setOpenSongMenuId(null);
           }}
           onTogglePin={() => toggleSongPin(song.id)}
+          onReanalyze={() => void reanalyze(song)}
+          reanalyzeDisabled={!song.jobId || song.job?.status !== "done" || !!reanalyzing}
+          reanalyzing={reanalyzing === song.id}
           onDelete={() => void removeSong(song.id)}
           onMenu={() => setOpenSongMenuId((openId) => (openId === song.id ? null : song.id))}
         />
         {active && analysis && (
           <section className="focusAnalysis" aria-label="곡 분석">
             <strong>곡 분석</strong>
+            {rawAnalysis && !analysisSkipped && (
+              <MusicCorrection key={rawAnalysis.job_id} raw={rawAnalysis} edit={correction}
+                save={value => setSongs(prev => prev.map(row =>
+                  row.id === song.id ? { ...row, correction: value } : row
+                ))} />
+            )}
             <div><span>Tempo</span><b>{bpmLabel === "--" ? "--" : bpmLabel + " BPM"}</b></div>
             <div><span>Key</span><b>{transportKey}</b></div>
             <div><span>Time signature</span><b>{meterLabel}</b></div>
@@ -1104,7 +1135,7 @@ function TopPopovers({
         <div className="popover infoPopover">
           <strong>{songTitle}</strong>
           <span>{analysis ? formatTime(analysis.duration) : statusLabel(job?.status ?? "ready")}
-            {analysis && analysis.music_analysis !== false && ` · ${analysis.bpm ? Math.round(analysis.bpm) : "--"} BPM · ${analysis.key || "--"} ${modeLabel(analysis.mode)}`}
+            {analysis && analysis.music_analysis !== false && ` · ${analysis.bpm ? analysis.bpm : "--"} BPM · ${analysis.key || "--"} ${modeLabel(analysis.mode)}`}
           </span>
           <small>메트로놈 {metronomeOn ? "켜짐" : "꺼짐"} · 연속 재생 {repeatOn ? "켜짐" : "꺼짐"}</small>
         </div>
@@ -1200,6 +1231,9 @@ function SongRow({
   onEdit,
   onTogglePin,
   onDelete,
+  onReanalyze,
+  reanalyzeDisabled,
+  reanalyzing,
   onMenu,
   onSelect
 }: {
@@ -1216,6 +1250,9 @@ function SongRow({
   onEdit: () => void;
   onTogglePin: () => void;
   onDelete: () => void;
+  onReanalyze: () => void;
+  reanalyzeDisabled: boolean;
+  reanalyzing: boolean;
   onMenu: () => void;
   onSelect: () => void;
 }) {
@@ -1268,6 +1305,7 @@ function SongRow({
       {menuOpen && (
         <div className="libraryMenu top-[34px] z-50 w-[116px]" onClick={(event) => event.stopPropagation()}>
           <button className="libraryMenuItem text-primary" onClick={onTogglePin}>{pinned ? "고정 해제" : "고정"}</button>
+          <button className="libraryMenuItem text-primary" disabled={reanalyzeDisabled} onClick={onReanalyze}>곡 다시 분석</button>
           <button className="libraryMenuItem text-primary" onClick={onEdit}>이름 수정</button>
           <button className="libraryMenuItem text-[#ffb6b6]" onClick={onDelete}>지우기</button>
         </div>
@@ -1467,6 +1505,7 @@ async function restoreSong(storedJob: JobResponse, metadata: LibraryMetadata): P
     title: meta.title ?? storedJob.original_filename,
     folderId: meta.folderId ?? null,
     pinned: meta.pinned ?? false,
+    correction: meta.correction,
     restoring: false,
     job: storedJob,
     analysis: restoredAnalysis,
@@ -1507,6 +1546,7 @@ function metadataSongsToLoadingRows(metadata: LibraryMetadata): LibrarySong[] {
     title: meta.title ?? "불러오는중",
     folderId: meta.folderId ?? null,
     pinned: meta.pinned ?? false,
+    correction: meta.correction,
     restoring: true,
     job: null,
     analysis: null,
@@ -1524,7 +1564,8 @@ function writeLibraryMetadata(folders: LibraryFolder[], songs: LibrarySong[]) {
     metadata.songs[key] = {
       title: song.title,
       folderId: song.folderId,
-      pinned: song.pinned
+      pinned: song.pinned,
+      correction: song.correction
     };
   }
   window.localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(metadata));
