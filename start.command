@@ -114,10 +114,10 @@ case "${MUSIC_ENABLE_DEMUCS:-1}" in
     demucs_ready=0
     echo "Local transcription uses the Basic Pitch model bundled with basic-pitch 0.4.0."
     echo "Demucs caches downloaded weights under HF_HOME or TORCH_HOME (normally ~/.cache)."
-    if demucs_is_ready && "$BACKEND_VENV/bin/python" -c 'from importlib.metadata import version; import librosa; assert version("basic-pitch") == "0.4.0"' >/dev/null 2>&1; then
+    if demucs_is_ready && "$BACKEND_VENV/bin/python" -c 'from importlib.metadata import version; import librosa, ai_edge_litert.interpreter; assert version("basic-pitch") == "0.4.0"' >/dev/null 2>&1; then
       demucs_ready=1
     else
-      echo "Some separation or MIDI packages are missing or outdated in $BACKEND_VENV."
+      echo "Some separation, analysis or MIDI packages are missing or outdated in $BACKEND_VENV."
       if confirm "Install the optional Demucs, analysis, and MIDI packages?"; then
         "$BACKEND_VENV/bin/python" -m pip install -r "$BACKEND_DIR/requirements-optional.txt" || true
         if demucs_is_ready; then demucs_ready=1; fi
@@ -125,6 +125,7 @@ case "${MUSIC_ENABLE_DEMUCS:-1}" in
         demucs_ready=1
       fi
     fi
+    echo "Other instrument detection caches YAMNet (4 MB) on first analysis unless HF_HUB_OFFLINE=1."
     if [ "$demucs_ready" -eq 1 ]; then
       "$BACKEND_VENV/bin/python" -c 'import platform, torch; print(f"Demucs uses PyTorch {torch.__version__} on {platform.machine()}.")'
       if check_model >/dev/null 2>&1; then

@@ -1078,6 +1078,25 @@ body { min-width: 360px; }
 .focusAnalysis > strong { font-weight: 500; }
 .focusAnalysis > div { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #a4aab2; }
 .focusAnalysis b { font-size: 14px; color: #ededed; font-weight: 600; }
+.otherInstruments {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #40464d;
+  font-size: 12px;
+  color: #ededed;
+}
+.otherInstruments header, .otherInstruments li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+}
+.otherInstruments header span, .otherInstruments p { color: #b5bec8; }
+.otherInstruments p { line-height: 1.5; word-break: keep-all; }
+.otherInstruments small { color: #e9be84; font-size: 11px; }
+.otherInstruments ul { display: grid; gap: 9px; }
+.otherInstruments li > div { grid-column: 1 / -1; background: #40464d; border-radius: 4px; }
+.otherInstruments li > div > div { height: 3px; background: #80dce4; border-radius: inherit; }
 .focusSettings { margin-top: auto; text-align: left; background: transparent; color: #aaa; padding-left: 0; }
 .focusOptions { display: grid; gap: 8px; font-size: 13px; }
 .studio .arranger, .studio.libraryCollapsed .arranger {

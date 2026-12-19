@@ -89,6 +89,15 @@ On Apple Silicon, use Python 3.11 and native arm64 PyTorch. `start.command` prom
 backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(get_model("htdemucs_6s").sources)'
 ```
 
+### Instruments in the Other stem
+
+Select a song in the library and open **곡 분석 → 나머지 · 악기 후보** to see strings, synth, winds (brass and woodwinds) and organ ranked by confidence. **스템만 분리** skips detection. Use **곡 다시 분석** in the song menu to analyze a previously saved `other.wav`. The tags leave stem files and MIDI programs unchanged.
+
+- LiteRT from `backend/requirements-optional.txt` runs YAMNet locally. The first analysis of an audible Other stem downloads and verifies the [4 MB model](https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite) and caches it at `backend/storage/models/yamnet.tflite` or under `models/` in `MUSIC_APP_DATA_DIR`. Audio stays local.
+- For offline use, put the model in the cache first and set `HF_HUB_OFFLINE=1`. If the model is unavailable, other analysis continues. Check the installation and model, then retry with **곡 다시 분석**.
+- Confidence averages each family's strongest 5% of audible windows (typically 4–8 windows). It measures model evidence and does not represent accuracy or mix volume. Scores below 10% and isolated spikes are hidden. Scores below 60% are marked **낮음** (low). Separation can route an instrument to another stem, and similar sounds such as synth pads and winds can be confused.
+- The analysis API and `analysis.json` expose `other_instruments` with a status and ranked `candidates`, each containing `instrument` and `confidence` from 0 to 1. Skipped detection returns `null`.
+
 ### Local MIDI
 
 Basic Pitch 0.4.0 includes model weights in the Python package. Prepare Demucs once using the command above. It caches weights under `~/.cache/huggingface/hub` or `~/.cache/torch/hub/checkpoints`. Docker uses `/app/storage/models`. Inference runs locally. The separation worker retains its model until the engine or device changes, cancellation or failure.

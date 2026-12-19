@@ -1,5 +1,7 @@
 # Optional Demucs, music analysis, and MIDI dependencies for Python 3.11.
 librosa>=0.10
+soxr>=0.3.2
+ai-edge-litert>=2.0,<3
 numpy>=1.26
 demucs>=4.1,<5
 basic-pitch==0.4.0

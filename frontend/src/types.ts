@@ -50,7 +50,13 @@ export interface StemAsset {
 
 export type StemName = "vocals" | "drums" | "bass" | "guitar" | "piano" | "other";
 
+export interface OtherInstruments {
+  status: "ready" | "insufficient_audio" | "uncertain" | "unavailable" | "failed";
+  candidates: { instrument: "strings" | "synth" | "winds" | "organ"; confidence: number }[];
+}
+
 export interface Analysis {
+  other_instruments?: OtherInstruments | null;
   job_id: string;
   original_filename: string;
   duration: number;

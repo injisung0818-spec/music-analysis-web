@@ -91,6 +91,15 @@ macOS Apple Silicon에서는 Python 3.11과 네이티브 arm64 PyTorch를 사용
 backend/.venv311/bin/python -c 'from demucs.pretrained import get_model; print(get_model("htdemucs_6s").sources)'
 ```
 
+### 나머지 스템의 악기 후보
+
+라이브러리에서 곡을 선택하면 **곡 분석 → 나머지 · 악기 후보**에 스트링, 신스, 관악기(금관·목관), 오르간 중 감지된 후보가 신뢰도순으로 표시됩니다. **스템만 분리**에서는 감지를 건너뜁니다. 이전 작업은 곡 메뉴의 **곡 다시 분석**으로 저장된 `other.wav`를 분석할 수 있습니다. 악기 후보는 MIDI 음색이나 스템 파일을 바꾸지 않습니다.
+
+- 선택 패키지(`backend/requirements-optional.txt`)의 LiteRT로 YAMNet을 로컬에서 실행합니다. 소리가 있는 나머지 스템을 처음 분석할 때 [모델 약 4 MB](https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite)를 내려받아 검증한 뒤 `backend/storage/models/yamnet.tflite`에 저장합니다. `MUSIC_APP_DATA_DIR`을 설정하면 해당 경로 아래의 `models/`를 사용합니다. 오디오는 전송하지 않습니다.
+- 오프라인 환경에서는 먼저 모델을 위 위치에 준비하고 `HF_HUB_OFFLINE=1`로 실행하세요. 모델을 준비할 수 없어도 다른 분석은 계속됩니다. 설치와 모델을 확인한 뒤 **곡 다시 분석**으로 재시도할 수 있습니다.
+- 신뢰도는 소리가 있는 구간 중 각 악기군의 점수가 높은 상위 5%(보통 4~8개 구간)의 평균입니다. 정답 확률이나 음량 비율을 뜻하지 않습니다. 10% 미만과 한 구간에서만 튀는 점수는 제외하고 60% 미만은 **낮음**으로 표시합니다. 분리 과정에서 다른 스템으로 빠진 소리는 놓칠 수 있고 신스 패드와 관악기처럼 음색이 비슷하면 혼동할 수 있습니다.
+- 분석 API와 `analysis.json`의 `other_instruments`에 상태와 `candidates` 목록이 담깁니다. 각 항목은 `instrument`와 0~1 범위의 `confidence`를 제공합니다. 감지를 생략한 경우 값은 `null`입니다.
+
 ### 로컬 MIDI 분석과 다운로드
 
 - Python 3.11 환경에서 위 두 requirements 파일을 모두 설치합니다. Basic Pitch 0.4.0은 가중치를 패키지에 포함합니다. Demucs는 준비 명령 또는 첫 실행에서 가중치를 내려받고 기본적으로 `~/.cache/huggingface/hub` 또는 `~/.cache/torch/hub/checkpoints`에 저장합니다. Docker의 기본 캐시 위치는 `/app/storage/models`입니다. MLX는 별도 캐시를 사용합니다.

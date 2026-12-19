@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import soundfile as sf
 
 from .music_analysis import analyze_music
+from .other_instruments import detect_other
 from .processor import STEMS
 
 locks: dict[str, asyncio.Lock] = {}
@@ -33,7 +34,7 @@ def recompute(root: Path) -> dict:
         result, _, warning = analyze_music(mix_path)
         if warning:
             raise ValueError(warning)
-    return result
+    return {**result, "other_instruments": detect_other(root / "stems" / "other.wav")}
 
 
 async def update_analysis(root: Path) -> dict:
