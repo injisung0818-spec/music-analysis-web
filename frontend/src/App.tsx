@@ -8,6 +8,7 @@ import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from ".
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio, reanalyzeSong } from "./api";
+import { OtherInstrumentList } from "./OtherInstrumentList";
 import { MasterVolume } from "./MasterVolume";
 import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQuality, SeparationStatus, StemName, TrackState } from "./types";
 import iconBass from "./assets/figma-icons/bass.svg";
@@ -838,6 +839,7 @@ export default function App() {
             <div><span>Key</span><b>{transportKey}</b></div>
             <div><span>Time signature</span><b>{meterLabel}</b></div>
             <div><span>Current chord</span><b>{currentChord}</b></div>
+            {canPlayStems && !analysisSkipped && <OtherInstrumentList result={analysis.other_instruments} />}
           </section>
         )}
       </Fragment>
