@@ -77,13 +77,17 @@ def compare_tempo(times, onset, sr, drum_times=(), drums=None):
     if not sources:
         return 0, 0, {}
 
-    weights = {name: s.weight * (1.5 if name == "drums" else 1.)
-               for name, s in sources.items()}
-    primary = max(weights, key=weights.get)
     mix = sources.get("mix")
     drum = sources.get("drums")
     split = (mix and drum and mix.regular >= .8 and mix.count >= 12
              and any(_close(mix.fit, drum.fit * r) for r in (.5, 2)))
+
+    # A drum pattern with only every other hit is also consistent with the
+    # full-mix pulse. Avoid counting the drum bonus in that comparison.
+    weights = {name: s.weight * (1.5 if name == "drums" and not split else 1.)
+               for name, s in sources.items()}
+    primary = max(weights, key=weights.get)
+    mix_prior = .2 if split else 0.
 
     def score(bpm):
         value = 0.
@@ -92,8 +96,8 @@ def compare_tempo(times, onset, sr, drum_times=(), drums=None):
             value += weights[name] * (.76 * s.support(bpm) + grid)
         # When the isolated drums suggest a different metrical level, preserve
         # a consistent full-mix grid unless the alternative has a clear lead.
-        prior = .18 if split and _close(mix.fit, bpm) else 0.
-        return (value / sum(weights.values()) + prior) / (1.18 if split else 1.)
+        prior = mix_prior if split and _close(mix.fit, bpm) else 0.
+        return (value / sum(weights.values()) + prior) / (1 + mix_prior)
 
     # Prefer regression precision for nearby candidates. Direct onset intervals
     # help distinguish a pulse from its strong autocorrelation multiples.
@@ -113,6 +117,8 @@ def compare_tempo(times, onset, sr, drum_times=(), drums=None):
         primary = "mix"
         bpm = mix.fit
         ranked[0] = (best, bpm)
+    elif drum and _close(drum.fit, bpm) and (not mix or not _close(mix.fit, bpm)):
+        primary = "drums"
     selected = sources[primary]
     margin = best - max((s for s, b in ranked if not _close(b, bpm)), default=0)
     ambiguous = any(any(_close(b, bpm * r) for r in (.5, 2)) and best - s < .18
