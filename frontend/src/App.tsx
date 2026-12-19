@@ -151,7 +151,7 @@ export default function App() {
   const [chordsVisible, setChordsVisible] = useState(true);
   const [lyricsVisible, setLyricsVisible] = useState(false);
   const [repeatOn, setRepeatOn] = useState(false);
-  const [globalVolume, setGlobalVolume] = useState(1);
+  const [audioVolume, setAudioVolume] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const uploadInFlightRef = useRef(false);
   const activeSongIdRef = useRef<string | null>(null);
@@ -321,7 +321,7 @@ export default function App() {
     const masterGain = context ? ensureMasterGain(context) : null;
     if (masterGain && context) {
       masterGain.gain.cancelScheduledValues(context.currentTime);
-      masterGain.gain.setTargetAtTime(globalVolume, context.currentTime, 0.015);
+      masterGain.gain.setTargetAtTime(audioVolume, context.currentTime, 0.015);
     }
     for (const stem of analysis.stems) {
       const audio = audioRefs.current[stem.name];
@@ -331,12 +331,12 @@ export default function App() {
       // WKWebView does not consistently apply HTMLMediaElement.volume after a
       // MediaElementAudioSourceNode is attached.  Per-track volume stays on the
       // element, while the master level is applied by a real Web Audio gain.
-      audio.volume = graph ? state.volume : state.volume * globalVolume;
+      audio.volume = graph ? state.volume : state.volume * audioVolume;
       audio.muted = state.muted || (soloActive && !state.solo);
       audio.loop = repeatOn;
       if (graph) graph.panner.pan.value = state.pan;
     }
-  }, [tracks, soloActive, analysis, globalVolume, repeatOn]);
+  }, [tracks, soloActive, analysis, audioVolume, repeatOn]);
 
   useEffect(() => {
     if (!isPlaying || !metronomeOn || !analysis || analysis.music_analysis === false) {
@@ -633,7 +633,7 @@ export default function App() {
     if (existing && existing.context === context) return existing;
     existing?.disconnect();
     const master = context.createGain();
-    master.gain.value = globalVolume;
+    master.gain.value = audioVolume;
     master.connect(context.destination);
     masterGainRef.current = master;
     return master;
@@ -816,7 +816,7 @@ export default function App() {
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
-        <ModeSwitch volume={{value: globalVolume, onChange: setGlobalVolume}} analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
+        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
           <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>
@@ -836,7 +836,7 @@ export default function App() {
           <Metric value={meterLabel} label="Time" />
         </div>
         <div className="focusHeaderActions">
-          <MasterVolume value={globalVolume} onChange={setGlobalVolume}/>
+          <MasterVolume value={audioVolume} onChange={setAudioVolume}/>
           <button onClick={() => setLibraryOpen((open) => !open)} title="라이브러리 표시 전환">목록</button>
           <button onClick={stopPlayback} disabled={!isPlaying}>정지</button>
           <button onClick={openExportModal} disabled={!canPlayStems}>Export ↗</button>
