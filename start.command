@@ -165,6 +165,10 @@ if [ ! -d "$FRONTEND_DIR/node_modules/midi-file" ] || [ ! -d "$FRONTEND_DIR/node
     exit 1
   fi
   npm --prefix "$FRONTEND_DIR" ci
+elif [ ! -d "$FRONTEND_DIR/node_modules/soundfont-for-samplers" ]; then
+  if confirm "Install optional MIDI instrument samples (~104 MiB download)? Skip to use the built-in synth."; then
+    npm --prefix "$FRONTEND_DIR" ci
+  fi
 fi
 
 BACKEND_MODE="${MUSIC_BACKEND:-auto}"
