@@ -3,7 +3,7 @@ import { jobKey, saveAudio } from "./midi/storage";
 import { ModalLayer, type ModalView } from "./ModalLayer";
 import { ChordTimeline, RegionLane, Ruler } from "./Timeline";
 import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from "./labels";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio } from "./api";
 import { MasterVolume } from "./MasterVolume";
@@ -772,6 +772,43 @@ export default function App() {
     setSongs((prev) => prev.map((song) => (song.id === songId ? { ...song, folderId } : song)));
   }
 
+  function renderLibrarySong(song: LibrarySong, nested = false) {
+    const active = activeSongId === song.id;
+    return (
+      <Fragment key={song.id}>
+        <SongRow
+          id={song.id}
+          label={song.title}
+          subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
+          pinned={song.pinned}
+          loading={song.restoring}
+          nested={nested}
+          active={active}
+          editing={editingSongId === song.id}
+          menuOpen={openSongMenuId === song.id}
+          onSelect={() => selectSong(song.id)}
+          onRename={(title) => renameSong(song.id, title)}
+          onEdit={() => {
+            setEditingSongId(song.id);
+            setOpenSongMenuId(null);
+          }}
+          onTogglePin={() => toggleSongPin(song.id)}
+          onDelete={() => void removeSong(song.id)}
+          onMenu={() => setOpenSongMenuId((openId) => (openId === song.id ? null : song.id))}
+        />
+        {active && analysis && (
+          <section className="focusAnalysis" aria-label="곡 분석">
+            <strong>곡 분석</strong>
+            <div><span>Tempo</span><b>{bpmLabel === "--" ? "--" : bpmLabel + " BPM"}</b></div>
+            <div><span>Key</span><b>{transportKey}</b></div>
+            <div><span>Time signature</span><b>{meterLabel}</b></div>
+            <div><span>Current chord</span><b>{currentChord}</b></div>
+          </section>
+        )}
+      </Fragment>
+    );
+  }
+
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
@@ -858,62 +895,13 @@ export default function App() {
                 onMenu={() => setOpenFolderMenuId((openId) => (openId === folder.id ? null : folder.id))}
                 onToggle={() => setFolders((prev) => prev.map((item) => (item.id === folder.id ? { ...item, open: !item.open } : item)))}
               />
-              {folder.open && orderedSongs.filter((song) => song.folderId === folder.id).map((song) => (
-                <SongRow
-                  key={song.id}
-                  id={song.id}
-                  label={song.title}
-                  subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
-                  pinned={song.pinned}
-                  loading={song.restoring}
-                  nested
-                  active={activeSongId === song.id}
-                  editing={editingSongId === song.id}
-                  menuOpen={openSongMenuId === song.id}
-                  onSelect={() => selectSong(song.id)}
-                  onRename={(title) => renameSong(song.id, title)}
-                  onEdit={() => {
-                    setEditingSongId(song.id);
-                    setOpenSongMenuId(null);
-                  }}
-                  onTogglePin={() => toggleSongPin(song.id)}
-                  onDelete={() => void removeSong(song.id)}
-                  onMenu={() => setOpenSongMenuId((openId) => (openId === song.id ? null : song.id))}
-                />
-              ))}
+              {folder.open && orderedSongs.filter((song) => song.folderId === folder.id).map((song) => renderLibrarySong(song, true))}
             </div>
           ))}
-          {orderedSongs.filter((song) => song.folderId === null).map((song) => (
-            <SongRow
-              key={song.id}
-              id={song.id}
-              label={song.title}
-              subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
-              pinned={song.pinned}
-              loading={song.restoring}
-              active={activeSongId === song.id}
-              editing={editingSongId === song.id}
-              menuOpen={openSongMenuId === song.id}
-              onSelect={() => selectSong(song.id)}
-              onRename={(title) => renameSong(song.id, title)}
-              onEdit={() => {
-                setEditingSongId(song.id);
-                setOpenSongMenuId(null);
-              }}
-              onTogglePin={() => toggleSongPin(song.id)}
-              onDelete={() => void removeSong(song.id)}
-              onMenu={() => setOpenSongMenuId((openId) => (openId === song.id ? null : song.id))}
-            />
-          ))}
+          {orderedSongs.filter((song) => song.folderId === null).map((song) => renderLibrarySong(song))}
           {!folders.length && !songs.length && (
             <div className="mx-[14px] my-[18px] rounded-ui bg-raised p-[14px] text-ui leading-[1.45] text-[#bcbcbc] [border:1px_dashed_#606060]">오른쪽 + 버튼으로 폴더나 노래를 추가하세요</div>
           )}
-          <div className="focusAnalysis">
-            <strong>곡 분석</strong>
-            {[["Tempo", bpmLabel === "--" ? "--" : bpmLabel + " BPM"], ["Key", transportKey], ["Time signature", meterLabel], ["Current chord", currentChord]].map(([label, value]) =>
-              <div key={label}><span>{label}</span><b>{value}</b></div>
-            )}
-          </div>
           <button className="focusSettings" onClick={() => setSettingsOpen((open) => !open)}>⚙　설정</button>
           {settingsOpen && <div className="focusOptions">
             <button onClick={() => setProfileOpen((open) => !open)}>마이페이지</button>
@@ -990,27 +978,22 @@ export default function App() {
 
         <div className="col-start-3 row-start-2 cursor-row-resize bg-[#1a1a1a] [border-top:1px_solid_#101010] [border-bottom:1px_solid_#333]" onMouseDown={(event) => beginResize("editor", event)} />
 
-        <section className="editorPanel">
-          {lyricsVisible && <LyricsPanel title={activeSongTitle} />}
-          <div className="focusSummary">
-            {[["현재 코드", currentChord], ["조성", transportKey], ["템포", bpmLabel === "--" ? "--" : bpmLabel + " BPM"], ["박자", meterLabel]].map(([label, value]) =>
-              <div key={label}><span>{label}</span><strong>{value}</strong></div>
+        {(lyricsVisible || separationStatus === "failed" || job?.warnings.length || analysis?.warnings.length) ? (
+          <section className="editorPanel">
+            {lyricsVisible && <LyricsPanel title={activeSongTitle} />}
+            {separationStatus === "failed" && (
+              <div className="separationNotice failed" role="status">
+                <strong>{separationLabel(separationStatus)}</strong>
+                {separationError && <span>{separationError}</span>}
+              </div>
             )}
-          </div>
-          {separationStatus && separationStatus !== "unverified" && (
-            <div className={`separationNotice ${separationStatus === "failed" ? "failed" : ""}`} role="status">
-              <strong>{separationLabel(separationStatus)}</strong>
-              {analysis?.actual_separation_engine && <span>{SEPARATION_ENGINES[analysis.actual_separation_engine]}</span>}
-              {analysis?.separation_cache_hit && <span>저장된 스템 재사용</span>}
-              {separationError && <span>{separationError}</span>}
-            </div>
-          )}
-          {(job?.warnings.length || analysis?.warnings.length) ? (
-            <div className="warnings mx-[18px] mb-[18px] rounded-ui bg-[#2b281b] p-[12px] text-[12px] leading-[1.45] text-[#e3d69d] [border:1px_solid_#5a5333]">
-              {(analysis?.warnings ?? job?.warnings ?? []).map((warning, index) => <p key={`${warning}-${index}`}>{translateWarning(warning)}</p>)}
-            </div>
-          ) : null}
-        </section>
+            {(analysis?.warnings.length || job?.warnings.length) ? (
+              <div className="warnings mx-[18px] mb-[18px] rounded-ui bg-[#2b281b] p-[12px] text-[12px] leading-[1.45] text-[#e3d69d] [border:1px_solid_#5a5333]">
+                {(analysis?.warnings.length ? analysis.warnings : job?.warnings ?? []).map((warning, index) => <p key={`${warning}-${index}`}>{translateWarning(warning)}</p>)}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
       </section>
 
       {modalOpen && (

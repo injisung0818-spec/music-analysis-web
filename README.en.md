@@ -42,7 +42,7 @@ MUSIC_ENABLE_DEMUCS=1 ./start.command
 ```
 
 1. Open `http://localhost:8282`, upload a short MP3 or WAV, and choose **Standard** quality.
-2. When the six stem waveforms and chord timeline appear, solo a part and seek along the timeline.
+2. When the six stem waveforms and chord timeline appear, solo a part and seek along the timeline. Song analysis appears below the selected song in the library.
 3. Use the export panel to download WAV, MP3 or MIDI per part, the combined MIDI, or the complete ZIP. Expand the remaining options for mixes and audio-only archives.
 
 The default Render deployment provides tempo, key, and chord analysis with Demucs disabled. See [Deployment](#deployment).

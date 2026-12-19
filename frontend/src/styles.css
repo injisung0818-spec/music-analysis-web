@@ -1066,7 +1066,8 @@ body { min-width: 360px; }
 .studio .songRow.active { background: #293847; }
 .tinyWave { display: grid; place-items: center; background: #35373a; border-radius: 7px; height: 36px; }
 .songRow.active .tinyWave { background: #005bac; color: white; }
-.focusAnalysis { margin-top: 12px; background: #25292e; border-radius: 12px; padding: 16px; display: grid; gap: 14px; }
+.focusAnalysis { margin: 0 0 4px; background: #25292e; border-radius: 12px; padding: 16px; display: grid; gap: 14px; }
+.libraryGroup .focusAnalysis { margin: 5px 0 8px 10px; }
 .focusAnalysis > strong { font-weight: 500; }
 .focusAnalysis > div { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #a4aab2; }
 .focusAnalysis b { font-size: 14px; color: #ededed; font-weight: 600; }
@@ -1147,10 +1148,6 @@ body { min-width: 360px; }
 }
 .focusRuler .chordTimeline span { overflow: hidden; text-overflow: ellipsis; padding: 0 5px; }
 .studio .editorPanel { max-height: 180px; padding: 0 12px; }
-.focusSummary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 0; }
-.focusSummary > div { display: grid; gap: 3px; }
-.focusSummary span { font-size: 11px; color: #929398; }
-.focusSummary strong { font-size: 16px; font-weight: 600; color: #ededed; }
 .panControl .panKnob { width: 26px; height: 26px; transform: none; }
 .panControl .panKnob::before { width: 23px; height: 23px; left: 1px; top: 1px; background: #555b61; }
 .panControl .panKnob::after { width: 17px; height: 17px; left: 4px; top: 4px; background: #303134; }
