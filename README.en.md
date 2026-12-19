@@ -106,11 +106,16 @@ The default `midi=true` request includes music analysis. Only detected parts get
 
 Use **곡 다시 분석** in the song menu to recompute BPM, key and chords from the six stored stems. Existing MIDI and stems remain unchanged. Upload the original again if stems are missing. Manual corrections remain active until reset.
 
-**Compare and correct BPM and key**
+**Compare BPM, key and chord candidates**
 
-Select a song in the library and open **곡 분석 → 분석 비교 및 수정**. Compare mean beat intervals, a regression fit over regular intervals and onset periodicity. Key selection averages KK and Temperley profile correlations. Confidence is a heuristic score. Short beat sequences, conflicting pulse estimates and narrow key margins lower the respective scores. Scores below 60% are marked low. Upload older songs again to compute missing scores.
+Open **곡 분석 → 분석 비교 및 수정** from the library. Use **곡 다시 분석** for older songs. Select a segment to jump to its start.
 
-Save either field to keep the correction for that song in this browser. Clear BPM or select automatic key to restore one field. **자동 분석값 복원** resets both. Corrections affect the display and metronome. Audio, chords, MIDI and server exports retain their original data. [Recording comparison and limitations](backend/music-evaluation.md)
+- **BPM** compares mean beat intervals, grid regression, autocorrelation and attack spacing in the mix and drums. Check the alternatives when half or double time is plausible. Local estimates appear when they differ by at least 10%. MIDI retains a single tempo and absolute note timing.
+- **Key** combines tuning-corrected mix, accompaniment and bass chroma. Compare the KK and Temperley choices and the three highest mean correlations. Different strong local keys suggest possible modulation.
+- **Chords** follow beats, harmonic changes, bass notes and the surrounding progression. The zoomed-out timeline can show dominant chords. Expand **코드와 후보** for all intervals, including brief changes and alternative labels. `N` marks an unresolved chord.
+- **Confidence** is a heuristic score from 0 to 1. It does not estimate the probability of a correct answer. Sparse beats, conflicting methods or close key and chord candidates reduce confidence. Low scores are marked below 0.60 for BPM and key and below 0.70 for chords.
+
+Save either field to keep the correction for that song in this browser. Clear BPM or select automatic key to restore one field. **자동 분석값 복원** resets both. Corrections affect the display and metronome. Audio, chords, MIDI and server exports retain their original data. [Scoring, evaluation, calibration and limitations](backend/music-evaluation.md)
 
 Vocals and bass use monophonic lines with selected bends. Guitar, piano and other allow chords. Band attacks map to kick, snare and hi-hats on GM channel 10. The beat-aligned version snaps close attacks to sixteenths or triplets within 35 ms and 7.5% of one local beat. MIDI uses a single tempo. Question marks flag uncertainty. Meter selection covers 3/4 and 4/4 with a 4/4 fallback. Missing tempo uses 120 BPM without moving notes. Bleed, soft parts, double-time ambiguity and simultaneous percussion can produce errors.
 
@@ -243,7 +248,7 @@ Only one server can connect to the storage directory at a time. Go defaults to o
 curl -X POST http://127.0.0.1:8000/api/jobs/JOB_ID/cancel
 ```
 
-Stem and BPM/key/chord caches are separate. If the input and analysis-library version match, music analysis can be reused even when separation engine or quality changes. The Python worker reuses one Basic Pitch model across jobs. Basic Pitch 0.4.0's Core ML path infers up to eight input windows at a time and retries with the previous single-window path if batching fails. Existing MIDI is reused only when model/dependency information and file checksum match.
+Stem and BPM/key/chord caches are separate. Music cache v5 includes the input, library versions and actual stem separation cache key. Mix-only results from failed separation are cached separately. The Python worker reuses one Basic Pitch model across jobs. Basic Pitch 0.4.0's Core ML path infers up to eight input windows at a time and retries with the previous single-window path if batching fails. Existing MIDI is reused only when model/dependency information and file checksum match.
 
 `MUSIC_PARALLEL_ANALYSIS=long` overlaps source analysis and stem separation for tracks of 120 seconds or more. Shorter tracks start source analysis after separation. Set it to `0` to force sequential processing or `1` to parallelize every duration. The existing Docker/Render setup continues to use FastAPI.
 
