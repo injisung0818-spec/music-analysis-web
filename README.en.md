@@ -95,6 +95,8 @@ Basic Pitch 0.4.0 includes model weights in the Python package. Prepare Demucs o
 
 The default `midi=true` request includes music analysis. Only detected parts get Type 1, 960 PPQ files. Each part and `all_tracks.mid` has a corresponding `_quantized.mid` version. Both start at WAV time zero. The combined file includes only successful tracks. Use `GET /api/jobs/{job_id}/export/stems?mode=results` for WAV, MP3, MIDI and analysis JSON. Stem fields include `midi_status`, `midi_reason`, `note_count`, `midi_url` and `quantized_midi_url`. The top-level links are `all_midi_url` and `quantized_all_midi_url`.
 
+Use **곡 다시 분석** in the song menu to recompute BPM, key and chords from the six stored stems. Existing MIDI and stems remain unchanged. Upload the original again if stems are missing. Manual corrections remain active until reset.
+
 **Compare and correct BPM and key**
 
 Select a song in the library and open **곡 분석 → 분석 비교 및 수정**. Compare mean beat intervals, a regression fit over regular intervals and onset periodicity. Key selection averages KK and Temperley profile correlations. Confidence is a heuristic score. Short beat sequences, conflicting pulse estimates and narrow key margins lower the respective scores. Scores below 60% are marked low. Upload older songs again to compute missing scores.

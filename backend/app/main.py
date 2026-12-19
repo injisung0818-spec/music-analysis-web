@@ -535,3 +535,16 @@ async def post_delete_job_alt(job_id: str) -> None:
 _frontend_dir = os.getenv("MUSIC_FRONTEND_DIR")
 if _frontend_dir and (Path(_frontend_dir) / "index.html").is_file():
     app.mount("/", StaticFiles(directory=_frontend_dir, html=True), name="frontend")
+
+
+@app.post("/api/jobs/{job_id}/reanalyze")
+async def reanalyze_job(job_id: str) -> dict:
+    import re
+    from .reanalysis import update_analysis
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(404, "곡을 찾을 수 없습니다.")
+    root = JOBS_DIR / job_id
+    try:
+        return await update_analysis(root)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, str(exc)) from exc

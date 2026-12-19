@@ -7,7 +7,7 @@ import { ChordTimeline, RegionLane, Ruler } from "./Timeline";
 import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from "./labels";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio } from "./api";
+import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio, reanalyzeSong } from "./api";
 import { MasterVolume } from "./MasterVolume";
 import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQuality, SeparationStatus, StemName, TrackState } from "./types";
 import iconBass from "./assets/figma-icons/bass.svg";
@@ -156,6 +156,7 @@ export default function App() {
   const [repeatOn, setRepeatOn] = useState(false);
   const [audioVolume, setAudioVolume] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [reanalyzing, setReanalyzing] = useState<string | null>(null);
   const uploadInFlightRef = useRef(false);
   const activeSongIdRef = useRef<string | null>(null);
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
@@ -506,6 +507,22 @@ export default function App() {
     setOpenSongMenuId(null);
   }
 
+  async function reanalyze(song: LibrarySong) {
+    if (!song.jobId || reanalyzing) return;
+    setOpenSongMenuId(null);
+    setReanalyzing(song.id);
+    setError(null);
+    try {
+      const result = applyStemPalette(await reanalyzeSong(song.jobId));
+      setSongs(prev => prev.map(row => row.id === song.id ? { ...row, analysis: result } : row));
+      if (activeSongIdRef.current === song.id) setAnalysis(result);
+    } catch (err) {
+      setError(normalizeErrorMessage(err));
+    } finally {
+      setReanalyzing(null);
+    }
+  }
+
   async function removeSong(songId: string) {
     const song = songs.find((item) => item.id === songId);
     if (!song) return;
@@ -788,7 +805,7 @@ export default function App() {
         <SongRow
           id={song.id}
           label={song.title}
-          subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
+          subtitle={reanalyzing === song.id ? "다시 분석 중…" : song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
           pinned={song.pinned}
           loading={song.restoring}
           nested={nested}
@@ -802,6 +819,9 @@ export default function App() {
             setOpenSongMenuId(null);
           }}
           onTogglePin={() => toggleSongPin(song.id)}
+          onReanalyze={() => void reanalyze(song)}
+          reanalyzeDisabled={!song.jobId || song.job?.status !== "done" || !!reanalyzing}
+          reanalyzing={reanalyzing === song.id}
           onDelete={() => void removeSong(song.id)}
           onMenu={() => setOpenSongMenuId((openId) => (openId === song.id ? null : song.id))}
         />
@@ -1211,6 +1231,9 @@ function SongRow({
   onEdit,
   onTogglePin,
   onDelete,
+  onReanalyze,
+  reanalyzeDisabled,
+  reanalyzing,
   onMenu,
   onSelect
 }: {
@@ -1227,6 +1250,9 @@ function SongRow({
   onEdit: () => void;
   onTogglePin: () => void;
   onDelete: () => void;
+  onReanalyze: () => void;
+  reanalyzeDisabled: boolean;
+  reanalyzing: boolean;
   onMenu: () => void;
   onSelect: () => void;
 }) {
@@ -1279,6 +1305,7 @@ function SongRow({
       {menuOpen && (
         <div className="libraryMenu top-[34px] z-50 w-[116px]" onClick={(event) => event.stopPropagation()}>
           <button className="libraryMenuItem text-primary" onClick={onTogglePin}>{pinned ? "고정 해제" : "고정"}</button>
+          <button className="libraryMenuItem text-primary" disabled={reanalyzeDisabled} onClick={onReanalyze}>곡 다시 분석</button>
           <button className="libraryMenuItem text-primary" onClick={onEdit}>이름 수정</button>
           <button className="libraryMenuItem text-[#ffb6b6]" onClick={onDelete}>지우기</button>
         </div>
