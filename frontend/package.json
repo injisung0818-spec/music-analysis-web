@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/midi-samples.mjs",
     "dev": "vite --host 0.0.0.0",
     "test:midi": "node --experimental-strip-types --test tests/midi.test.mjs",
+    "prebuild": "node scripts/midi-samples.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },
@@ -24,5 +26,8 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.5.4",
     "vite": "^5.4.0"
+  },
+  "optionalDependencies": {
+    "soundfont-for-samplers": "0.0.3"
   }
 }

@@ -1,4 +1,5 @@
-import { durationTicks, endOf, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model";
+import { durationTicks, endOf, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
+import { SampleBank } from "./samples.ts";
 
 export const instruments: Record<number, string> = {
   0: "그랜드 피아노", 4: "일렉트릭 피아노", 11: "비브라폰", 16: "오르간",
@@ -11,12 +12,12 @@ export type Mix = "midi" | "audio" | "both";
 
 type Point = { time: number; value: number };
 type Lane = {
-  notes: Note[]; cursor: number; drums: boolean;
+  notes: Note[]; cursor: number; preload: number; drums: boolean;
   program: Point[]; bends: Point[]; volume: Point[];
 };
 
 function laneFor(track: Track, map: TimeMap): Lane {
-  const lane: Lane = {notes: track.notes, cursor: 0, drums: track.channel === 9,
+  const lane: Lane = {notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
     program: [], bends: [], volume: []};
   let rpnMSB = 127, rpnLSB = 127, range = 2;
   for (const {event, tick} of performanceEvents(track)) {
@@ -43,7 +44,18 @@ function upper(points: Point[], at: number) {
   return low;
 }
 
-// Web Audio voices. The spectrum and envelope vary by GM family, without network samples.
+function programAt(lane: Lane, time: number) {
+  return lane.program[upper(lane.program, time) - 1]?.value ?? 0;
+}
+
+function bend(detune: AudioParam, lane: Lane, from: number, to: number, at: number) {
+  const i = upper(lane.bends, from);
+  detune.setValueAtTime(lane.bends[i - 1]?.value ?? 0, at);
+  for (let j = i; j < lane.bends.length && lane.bends[j].time < to; j++)
+    detune.linearRampToValueAtTime(lane.bends[j].value, at + lane.bends[j].time - from);
+}
+
+// Fallback voices for missing recordings and unsupported GM programs.
 function voice(program: number): [OscillatorType, number, number, number] {
   if (program === 4) return ["sine", .006, .25, 2100];
   if (program < 8) return ["triangle", .005, .16, 3700];
@@ -61,12 +73,14 @@ function voice(program: number): [OscillatorType, number, number, number] {
 
 export class Player {
   readonly context = new AudioContext();
+  private samples = new SampleBank(this.context);
   private bus = this.context.createGain();
   private master = this.context.createGain();
   private reference = this.context.createGain();
   private noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
   private sources = new Set<AudioScheduledSourceNode>();
   private timer = 0;
+  private preparing = 0;
   private origin = 0;
   private until = 0;
   private midiDuration = 0;
@@ -84,9 +98,9 @@ export class Player {
     this.setMix("midi");
   }
 
-  get playing() { return !!this.timer; }
+  get playing() { return !!this.timer || !!this.preparing; }
   get time() {
-    return this.playing ? Math.max(0, Math.min(this.until, this.context.currentTime - this.origin)) : this.paused;
+    return this.timer ? Math.max(this.paused, Math.min(this.until, this.context.currentTime - this.origin)) : this.paused;
   }
 
   setVolume(volume: number) {
@@ -118,6 +132,23 @@ export class Player {
       .filter(t => !t.muted && (!solo || t.solo))
       .map(t => laneFor(t, map));
     if (this.playing) this.start(this.time);
+    else void this.samples.ready.then(() => {
+      if (!this.playing) this.preload(this.paused);
+    });
+  }
+
+  private preload(now: number, opening?: Set<Promise<void>>) {
+    for (const lane of this.lanes) {
+      while (lane.preload < lane.notes.length) {
+        const note = lane.notes[lane.preload];
+        const start = this.map.seconds(note.start);
+        if (start > now + 1.5) break;
+        lane.preload++;
+        if (this.map.seconds(endOf(note)) <= now || (lane.drums && start < now - .05)) continue;
+        const sample = this.samples.request(programAt(lane, start), lane.drums, note.pitch);
+        if (sample?.entry.pending && start <= now + .14) opening?.add(sample.entry.pending);
+      }
+    }
   }
 
   private schedule(source: AudioScheduledSourceNode, start: number, stop: number, offset = 0) {
@@ -133,10 +164,36 @@ export class Player {
     const pitch = note.pitch;
     const level = (lane.volume[upper(lane.volume, from) - 1]?.value ?? 1) * note.velocity / 127;
     const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    filter.connect(gain).connect(this.bus);
+    gain.connect(this.bus);
     const end = at + Math.max(.008, to - from);
-    const program = lane.program[upper(lane.program, this.map.seconds(note.start)) - 1]?.value ?? 0;
+    const start = this.map.seconds(note.start);
+    const program = programAt(lane, start);
+    const sample = this.samples.request(program, lane.drums, pitch);
+    const clip = sample?.entry.clip;
+    if (sample && clip) {
+      const source = ctx.createBufferSource();
+      source.buffer = clip.buffer;
+      source.playbackRate.value = sample.rate;
+      if (!lane.drums) bend(source.detune, lane, from, to, at);
+      let offset = clip.offset + (from - start) * sample.rate;
+      if (clip.loopEnd) {
+        source.loop = true;
+        source.loopStart = clip.loopStart;
+        source.loopEnd = clip.loopEnd;
+        if (offset >= clip.loopEnd) offset = clip.loopStart + (offset - clip.loopStart) % (clip.loopEnd - clip.loopStart);
+      } else if (offset >= clip.buffer.duration) return;
+      const peak = level * sample.gain;
+      const release = lane.drums ? .12 : .05;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(peak, at + .001);
+      gain.gain.setValueAtTime(peak, end);
+      gain.gain.linearRampToValueAtTime(0, end + release);
+      source.connect(gain);
+      this.schedule(source, at, end + release, offset);
+      return;
+    }
+    const filter = ctx.createBiquadFilter();
+    filter.connect(gain);
     if (lane.drums) {
       const electronic = program === 24, brush = program === 40, rock = program === 16;
       const kick = pitch === 35 || pitch === 36;
@@ -168,10 +225,7 @@ export class Player {
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
-    const i = upper(lane.bends, from);
-    osc.detune.setValueAtTime(lane.bends[i - 1]?.value ?? 0, at);
-    for (let j = i; j < lane.bends.length && lane.bends[j].time < to; j++)
-      osc.detune.linearRampToValueAtTime(lane.bends[j].value, at + lane.bends[j].time - from);
+    bend(osc.detune, lane, from, to, at);
     filter.frequency.value = cutoff;
     const peak = Math.max(.00001, level * (type === "square" ? .085 : .14));
     gain.gain.setValueAtTime(0, at);
@@ -185,6 +239,7 @@ export class Player {
   private pump = () => {
     const now = this.time;
     if (now >= this.until) { this.pause(0); return; }
+    this.preload(now);
     for (const lane of this.lanes) {
       while (lane.cursor < lane.notes.length) {
         const note = lane.notes[lane.cursor];
@@ -200,10 +255,29 @@ export class Player {
   };
 
   start(position: number) {
-    this.pause(position);
     if (position >= this.until) position = 0;
+    this.pause(position);
+    for (const lane of this.lanes) lane.cursor = lane.preload = 0;
+    // Both the reference and MIDI start on the same clock, even on a cold cache.
+    // A slow or missing sample must never hold up transport indefinitely.
+    const begin = () => {
+      if (this.preparing !== request) return;
+      window.clearTimeout(request);
+      this.preparing = 0;
+      this.begin(position);
+    };
+    const request = window.setTimeout(begin, 300);
+    this.preparing = request;
+    void this.samples.ready.then(() => {
+      if (this.preparing !== request) return;
+      const opening = new Set<Promise<void>>();
+      this.preload(position, opening);
+      void Promise.all(opening).then(begin);
+    });
+  }
+
+  private begin(position: number) {
     this.origin = this.context.currentTime + .024 - position;
-    for (const lane of this.lanes) lane.cursor = 0;
     if (this.original && position < this.original.duration) {
       const source = this.context.createBufferSource();
       source.buffer = this.original;
@@ -215,6 +289,8 @@ export class Player {
   }
 
   pause(position: number) {
+    clearTimeout(this.preparing);
+    this.preparing = 0;
     clearInterval(this.timer);
     this.timer = 0;
     this.paused = position;
@@ -224,6 +300,8 @@ export class Player {
 
   close() {
     this.pause(0);
+    this.lanes = [];
+    this.samples.close();
     void this.context.close();
   }
 }
