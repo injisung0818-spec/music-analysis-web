@@ -1176,6 +1176,7 @@ body { min-width: 360px; }
   }
 }
 .focusRuler .chordTimeline span { overflow: hidden; text-overflow: ellipsis; padding: 0 5px; }
+.focusRuler .chordTimeline span[data-compact] { padding: 0; border-right-width: 2px; font-size: 11px; }
 .studio .editorPanel { max-height: 180px; padding: 0 12px; }
 .panControl .panKnob { width: 26px; height: 26px; transform: none; }
 .panControl .panKnob::before { width: 23px; height: 23px; left: 1px; top: 1px; background: #555b61; }

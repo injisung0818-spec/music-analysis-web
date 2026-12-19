@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Analysis } from "./types";
+import type { Analysis, MusicSegment } from "./types";
 import "./musicCorrection.css";
 
 export type Correction = { bpm?: number; tonality?: string };
@@ -15,20 +15,50 @@ export function corrected(raw: Analysis | null, edit?: Correction) {
   };
 }
 
-export function MusicCorrection({ raw, edit, save }: {
+function time(seconds: number) {
+  const tenths = Math.round(seconds * 10);
+  return Math.floor(tenths / 600) + ":" + ((tenths % 600) / 10).toFixed(1).padStart(4, "0");
+}
+
+function Sections<T extends MusicSegment>({ title, items, label, seek, threshold = .6 }: {
+  title: string; items?: T[]; label: (item: T) => string; seek: (time: number) => void; threshold?: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (!items?.length) return null;
+  return <details onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>{title} · {items.length}구간</summary>
+    <div className="analysisSections">
+      {expanded && items.map(item => (
+        <button type="button" key={item.start} onClick={() => seek(item.start)}>
+          <span>{time(item.start)} – {time(item.end)}</span>
+          <span className={item.confidence < threshold ? "lowScore" : ""}>
+            {item.confidence < threshold && "낮음 · "}신뢰도 {item.confidence.toFixed(2)}
+          </span>
+          <span>{label(item)}</span>
+        </button>
+      ))}
+    </div>
+  </details>;
+}
+
+export function MusicCorrection({ raw, edit, save, seek }: {
+  seek: (time: number) => void;
   raw: Analysis; edit?: Correction; save: (value?: Correction) => void;
 }) {
   const [open, setOpen] = useState(false);
   const confidence = (field: "bpm" | "key") => {
     const score = raw.confidence?.[field];
     if (score == null || !(field === "bpm" ? raw.bpm : raw.key)) return "정보 없음";
-    return (score < .6 ? "낮음 " : "") + Math.round(score * 100) + "%";
+    return <span className={score < .6 ? "lowScore" : ""}>{score < .6 && "낮음 · "}{score.toFixed(2)}</span>;
   };
   const tempos = raw.candidates?.bpm;
   const profiles = raw.candidates?.key;
   return <section className="musicCorrection">
     <span>BPM 신뢰도 {confidence("bpm")}{edit?.bpm && " · 수동"}</span>
     <span>키 신뢰도 {confidence("key")}{edit?.tonality && " · 수동"}</span>
+    {tempos?.ambiguous && <span className="lowScore">반속·배속 후보를 확인하세요.</span>}
+    {!!raw.tempo_segments?.length && <span className="lowScore">구간마다 추정 템포가 다릅니다.</span>}
+    {raw.modulation && <span className="lowScore">전조 가능성이 있습니다.</span>}
     <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "닫기" : "분석 비교 및 수정"}</button>
     {open && <form onSubmit={event => {
       event.preventDefault();
@@ -39,8 +69,24 @@ export function MusicCorrection({ raw, edit, save }: {
       setOpen(false);
     }}>
       <strong>자동 분석 · {raw.bpm || "—"} BPM · {raw.key || "—"} {raw.mode}</strong>
-      {tempos?.beat_mean && <span>비트 평균 {tempos.beat_mean} · 회귀 {tempos.grid_fit} · 반복 주기 {tempos.onset || "—"}</span>}
+      <small>신뢰도는 0~1 사이의 추정 점수이며 정답 확률을 뜻하지 않습니다. ?는 불확실한 결과입니다.</small>
+      {!!tempos?.beat_mean && <span>{tempos.primary === "drums" ? "드럼" : "믹스"} 비트 평균 {tempos.beat_mean} · 회귀 {tempos.grid_fit} · 반복 주기 {tempos.onset || "—"}</span>}
+      {tempos?.sources && <span>반복 주기 비교 · 믹스 {tempos.sources.mix || "—"} / 드럼 {tempos.sources.drums || "—"} BPM</span>}
+      {tempos?.ranked?.length ? <div className="candidateList">
+        <strong>BPM 후보 · 점수</strong>
+        {tempos.ranked.map(item => <span key={item.bpm}>{item.bpm} BPM <b>{item.score.toFixed(2)}</b></span>)}
+      </div> : null}
       {profiles?.KK && <span>KK {profiles.KK} · Temperley {profiles.Temperley}</span>}
+      {!!raw.candidates?.keys?.length && <div className="candidateList">
+        <strong>키 후보 · 평균 상관도</strong>
+        {raw.candidates.keys.map(item => <span key={item.label}>{item.label} <b>{item.score.toFixed(2)}</b></span>)}
+      </div>}
+      {raw.chords.length > 0 && <small>구간을 선택하면 해당 시점으로 이동합니다.</small>}
+      <Sections title="템포" items={raw.tempo_segments} label={s => s.bpm + " BPM"} seek={seek} />
+      <Sections title="키" items={raw.key_segments} label={s => s.label} seek={seek} />
+      <Sections title="코드와 후보" items={raw.chords} threshold={.7} seek={seek}
+        label={s => s.candidates?.map(c => c.label + " " + c.score.toFixed(2)).join(" · ") || s.label} />
+      {raw.chords.some(c => c.candidates) && <small>코드는 선택한 후보부터 표시합니다. 후보 점수가 비슷하면 신뢰도가 낮아집니다.</small>}
       <label>BPM<input type="number" name="bpm" min="1" max="999" step="0.01" placeholder="자동" defaultValue={edit?.bpm}/></label>
       <label>키<select name="tonality" defaultValue={edit?.tonality ?? ""}>
         <option value="">자동</option>
