@@ -775,7 +775,6 @@ export default function App() {
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
-        <div className="focusBrand"><strong>Stem</strong></div>
         <ModeSwitch volume={{value: globalVolume, onChange: setGlobalVolume}} analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">

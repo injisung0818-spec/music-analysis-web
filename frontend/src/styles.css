@@ -1029,9 +1029,8 @@ body { min-width: 360px; }
   display: flex; align-items: center; gap: 16px; padding: 0 24px;
   background: #1d2024; color: #ededed; min-width: 0; position: relative; z-index: 10;
 }
-.focusBrand, .focusTransport, .focusMetrics, .focusHeaderActions,
+.focusTransport, .focusMetrics, .focusHeaderActions,
 .focusZoom, .focusLibraryHeader { display: flex; align-items: center; gap: 12px; }
-.focusBrand { width: 210px; flex: none; font-size: 24px; }
 .focusPlay { background: #005bac !important; color: #fff; }
 .focusClock { background: #141619; border-radius: 9px; padding: 8px 20px; font-size: 22px; font-variant-numeric: tabular-nums; }
 .focusHeader button, .focusLibraryHeader button, .focusZoom button, .focusSettings, .focusOptions button {
@@ -1121,7 +1120,6 @@ body { min-width: 360px; }
 .editorDetails span { color: #929398; }
 .editorDetails strong { color: #ededed; }
 @media (max-width: 900px) {
-  .focusBrand { width: auto; margin-right: 6px; }
   .focusHeader { gap: 8px; padding: 0 12px; }
   .focusMetrics { gap: 6px; }
   .focusMetrics .metric { min-width: 50px; }
@@ -1134,7 +1132,6 @@ body { min-width: 360px; }
   .studio, .studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr); }
   .studio .library { position: absolute; right: 0; top: 72px; bottom: 0; width: 210px; z-index: 8; box-shadow: -8px 0 20px #0005; }
   .focusMetrics .metric:nth-child(n+2), .focusHeaderActions button:nth-of-type(2) { display: none; }
-  .focusBrand { display: none; }
 }
 .focusRuler .chordTimeline .activeChord { background: #005bac; }
 .studio .regionLane.selectedStem .region { background: #005bac; }

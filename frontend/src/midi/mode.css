@@ -5,10 +5,8 @@
 }
 .studioModes.studioModes button[aria-pressed=true] { background:#343c47; color:#fff; }
 .studioModes.studioModes button:hover { color:white; }
-.focusHeader:has(.studioModes) .focusBrand { width:auto; }
 @media(max-width:1320px) {
   .focusHeader:has(.studioModes) { gap:9px; padding-inline:12px; }
-  .focusHeader:has(.studioModes) .focusBrand strong { display:none; }
 }
 .topBar .studioModes button { padding:0 6px; font-size:11px; }
 @media(max-width:1000px) {
