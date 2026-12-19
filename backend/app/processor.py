@@ -20,6 +20,7 @@ import soundfile
 
 from .midi_cache import cache_signature, mark_midi, reuse_midi
 from .music_analysis import analyze_music, unknown_music
+from .other_instruments import detect_other
 from .separation import Engine, SeparationPlan, stem_worker
 
 from pydantic import BaseModel
@@ -157,6 +158,13 @@ class MusicProcessor:
                     state.music_cache_key = music_key
             else:
                 analysis = unknown_music(soundfile.info(converted).duration)
+            other_instruments = None
+            if need_music and "other" in stem_paths:
+                await self._set(state, "running", 0.58, "Other 스템 악기 감지 중")
+                started = perf_counter()
+                other_instruments = await finish_thread_on_cancel(detect_other, stem_paths["other"])
+                state.timings["other_instruments"] = perf_counter() - started
+
             counts, errors = {}, {}
             if stem_paths and state.midi:
                 started = perf_counter()
@@ -213,6 +221,7 @@ class MusicProcessor:
                 "chords": analysis["chords"],
                 "stems": stem_assets,
                 "stem_audio": stem_audio,
+                "other_instruments": other_instruments,
                 "separation_quality": state.separation_quality,
                 "separation_engine": state.separation_engine,
                 "actual_separation_engine": state.actual_separation_engine,
