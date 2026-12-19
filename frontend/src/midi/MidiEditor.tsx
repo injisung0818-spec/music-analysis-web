@@ -1,3 +1,4 @@
+import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileMusic, FolderOpen, Trash2, Upload, X } from "lucide-react";
@@ -9,9 +10,9 @@ import { jobKey, load, recent, removeProject, type Project, type Listing } from 
 import { Session } from "./Session";
 import "./midi.css";
 
-type Props = { analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
+type Props = { volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
 
-export default function MidiEditor({analysis, position, exit}: Props) {
+export default function MidiEditor({analysis, position, exit, volume}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [project, setProject] = useState<Project>();
   const [saved, setSaved] = useState<Listing[]>([]);
@@ -98,7 +99,7 @@ export default function MidiEditor({analysis, position, exit}: Props) {
   return createPortal(<dialog className="midiStudio" ref={dialog} aria-label="MIDI 편집기" onCancel={e => e.preventDefault()}>
     {error && <div className="msError" role="alert">{error}<button onClick={() => setError("")}><X /></button></div>}
     {loading && <div className="msLoading">MIDI 여는 중…</div>}
-    {project ? <Session key={project.id} project={project} menu={menu} initialTime={project.id === songId ? position : 0}
+    {project ? <Session key={project.id} volume={volume} project={project} menu={menu} initialTime={project.id === songId ? position : 0}
       exit={leave} dirty={dirty} onSaved={refresh} report={setError} /> :
       <><header className="msBar"><Modes midi toggle={() => leave()} />{menu}</header>
         <div className="msEmpty"><FileMusic size={54}/><h2>피아노 롤</h2>

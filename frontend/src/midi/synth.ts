@@ -62,6 +62,7 @@ function voice(program: number): [OscillatorType, number, number, number] {
 export class Player {
   readonly context = new AudioContext();
   private bus = this.context.createGain();
+  private master = this.context.createGain();
   private reference = this.context.createGain();
   private noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
   private sources = new Set<AudioScheduledSourceNode>();
@@ -77,7 +78,7 @@ export class Player {
     const compressor = this.context.createDynamicsCompressor();
     this.bus.connect(compressor);
     this.reference.connect(compressor);
-    compressor.connect(this.context.destination);
+    compressor.connect(this.master).connect(this.context.destination);
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     this.setMix("midi");
@@ -86,6 +87,12 @@ export class Player {
   get playing() { return !!this.timer; }
   get time() {
     return this.playing ? Math.max(0, Math.min(this.until, this.context.currentTime - this.origin)) : this.paused;
+  }
+
+  setVolume(volume: number) {
+    const now = this.context.currentTime;
+    this.master.gain.cancelScheduledValues(now);
+    this.master.gain.setTargetAtTime(volume, now, .015);
   }
 
   setMix(mix: Mix) {

@@ -6,6 +6,7 @@ import { STEM_LABELS, messageLabel, normalizeErrorMessage, statusLabel } from ".
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { assetUrl, deleteJob, exportInstrumentalUrl, exportMixUrl, exportStemsUrl, fetchAnalysis, fetchJob, fetchJobs, uploadAudio } from "./api";
+import { MasterVolume } from "./MasterVolume";
 import type { Analysis, AudioFormat, JobResponse, SeparationEngine, SeparationQuality, SeparationStatus, StemName, TrackState } from "./types";
 import iconBass from "./assets/figma-icons/bass.svg";
 import iconDrums from "./assets/figma-icons/drums.svg";
@@ -775,7 +776,7 @@ export default function App() {
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
         <div className="focusBrand"><strong>Stem</strong></div>
-        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
+        <ModeSwitch volume={{value: globalVolume, onChange: setGlobalVolume}} analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
           <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>▮◀</button>
@@ -788,6 +789,7 @@ export default function App() {
           <Metric value={meterLabel} label="Time" />
         </div>
         <div className="focusHeaderActions">
+          <MasterVolume value={globalVolume} onChange={setGlobalVolume}/>
           <button onClick={() => setLibraryOpen((open) => !open)} title="라이브러리 표시 전환">목록</button>
           <button onClick={stopPlayback} disabled={!isPlaying}>정지</button>
           <button onClick={openExportModal} disabled={!canPlayStems}>Export ↗</button>
@@ -925,7 +927,6 @@ export default function App() {
               void ensureAudioContext()?.resume();
               metronomeBeatRef.current = -1;
             }}>메트로놈 {metronomeOn ? "끄기" : "켜기"}</button>
-            <label>전체 볼륨 <input type="range" min="0" max="1" step=".01" value={globalVolume} onChange={(e) => setGlobalVolume(Number(e.target.value))} /></label>
           </div>}
         </aside>}
         {libraryOpen && <div className="col-start-2 row-[1/4] cursor-col-resize bg-track-surface [border-left:1px_solid_#111] [border-right:1px_solid_#3d3d3d]" onMouseDown={(event) => beginResize("library", event)} />}

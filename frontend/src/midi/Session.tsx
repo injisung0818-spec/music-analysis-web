@@ -1,3 +1,4 @@
+import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score } from "./model";
@@ -11,6 +12,7 @@ import { ExportMidi, Mixer } from "./Mixer";
 import { EditorSplit } from "./EditorSplit";
 
 type Props = {
+  volume: MasterVolumeProps;
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
   dirty: MutableRefObject<boolean>; onSaved: () => void; report: (text: string) => void;
 };
@@ -35,7 +37,7 @@ function Field({label, value, min, max, apply, disabled, mixed}: {
     }}/></label>;
 }
 
-export function Session({project, initialTime, menu, exit, dirty, report, onSaved}: Props) {
+export function Session({project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
   const [edit, setEdit] = useState(project.edit);
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     player.current = engine;
     return () => { player.current = undefined; engine.close(); };
   }, []);
+  useEffect(() => { player.current!.setVolume(volume.value); }, [volume.value]);
   useEffect(() => { player.current!.configure(score, map); }, [score, map]);
   useEffect(() => {
     if (!playing) return;
@@ -209,7 +212,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
       <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
       <ExportMidi score={score} name={project.name}/>
     </header>
-    <Transport player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
+    <Transport volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
       stop={() => {player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}

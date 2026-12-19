@@ -1044,6 +1044,9 @@ body { min-width: 360px; }
 .focusMetrics .metric strong { font-size: 18px; font-weight: 600; color: #ededed; }
 .focusMetrics .metric small { font-size: 11px; font-weight: 400; color: #929398; }
 .focusHeaderActions { margin-left: auto; }
+.masterVolume { display: inline-flex; flex: none; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; }
+.masterVolume input { width: clamp(60px, 7vw, 110px); accent-color: #78dced; }
+.masterVolumeValue { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
 .studio, .studio.libraryCollapsed {
   grid-template-columns: minmax(0, 1fr) 264px;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -1130,7 +1133,7 @@ body { min-width: 360px; }
 @media (max-width: 650px) {
   .studio, .studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr); }
   .studio .library { position: absolute; right: 0; top: 72px; bottom: 0; width: 210px; z-index: 8; box-shadow: -8px 0 20px #0005; }
-  .focusMetrics .metric:nth-child(n+2), .focusHeaderActions button:nth-child(2) { display: none; }
+  .focusMetrics .metric:nth-child(n+2), .focusHeaderActions button:nth-of-type(2) { display: none; }
   .focusBrand { display: none; }
 }
 .focusRuler .chordTimeline .activeChord { background: #005bac; }
