@@ -16,3 +16,26 @@
 .musicCorrection :is(input, select) { width: 70%; }
 .musicCorrection button:hover { background: #39414b; }
 .musicCorrection button[type=submit] { background: #375982; }
+.musicCorrection { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.musicCorrection .lowScore { color: #ffd285; }
+.musicCorrection small { font-size: 11px; color: #b4bdc8; }
+.musicCorrection summary { cursor: pointer; color: #e2e8f0; padding: 4px 0; }
+.candidateList, .analysisSections {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #191d22;
+}
+.candidateList span { display: flex; justify-content: space-between; }
+.candidateList span b { font-size: inherit; }
+.analysisSections { max-height: 200px; overflow-y: auto; padding: 4px; }
+.analysisSections button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  text-align: left;
+  font-size: 11px;
+}
+.analysisSections button span:last-child { width: 100%; color: #d6e6fa; }

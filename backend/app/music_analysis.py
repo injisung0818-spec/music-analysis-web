@@ -1,4 +1,4 @@
-"""Tempo, key, and chord analysis for the original audio."""
+"""Tempo, key, and chord analysis using the mix and available stems."""
 from __future__ import annotations
 
 import os
@@ -9,13 +9,14 @@ from time import perf_counter
 import soundfile
 
 from .harmonic import harmonic_filter
+from .tempo import compare_tempo, rhythm
 
 
 KEY_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
 MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
 ANALYSIS_SAMPLE_RATE = 22050
-CHROMA_HOP_LENGTH = 2048
+CHROMA_HOP_LENGTH = 1024
 
 
 def estimate_meter(accents) -> tuple[int, bool]:
@@ -36,10 +37,28 @@ def estimate_meter(accents) -> tuple[int, bool]:
 def unknown_music(duration):
     return {"duration": round(duration, 3), "bpm": 0, "key": "", "mode": "",
             "confidence": {"bpm": 0, "key": 0}, "candidates": {},
+            "tempo_segments": [], "key_segments": [], "modulation": False,
             "beats": [], "chords": [], "meter": 4, "uncertain": ["bpm", "meter", "key"]}
 
 
-def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
+def _chroma(y, tuning, octaves=6):
+    import librosa
+    import numpy as np
+
+    sr, hop = ANALYSIS_SAMPLE_RATE, CHROMA_HOP_LENGTH
+    try:
+        # estimate_tuning returns semitones, CQT uses fractions of a CQT bin.
+        chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=hop, norm=None,
+                                            tuning=3 * tuning, bins_per_octave=36, n_octaves=octaves)
+    except (ValueError, librosa.util.exceptions.ParameterError):
+        chroma = librosa.feature.chroma_stft(y=y, sr=sr, hop_length=hop, norm=None,
+                                             tuning=tuning, n_fft=4096)
+    peaks = chroma.max(axis=0, keepdims=True)
+    return np.where(peaks > max(1e-7, peaks.max() * .008), chroma / np.maximum(peaks, 1e-9), 0)
+
+
+def prepare_source(audio_wav):
+    """Compute source-only features while separation runs, if requested."""
     timings = {}
     started = perf_counter()
     try:
@@ -47,101 +66,127 @@ def analyze_music(audio_wav: Path) -> tuple[dict, dict, str | None]:
         import numpy as np
 
         y, sr = librosa.load(audio_wav, sr=ANALYSIS_SAMPLE_RATE, mono=True)
-        duration = float(librosa.get_duration(y=y, sr=sr))
+        duration = len(y) / sr
         timings["analysis_decode"] = perf_counter() - started
+        if duration < .1 or np.max(np.abs(y)) < .0001:
+            return None, timings, "음악 정보를 추정할 신호가 부족합니다."
         started = perf_counter()
-        if np.max(np.abs(y)) < .0001 or duration < .1:
-            return unknown_music(duration), timings, "음악 정보를 추정할 신호가 부족합니다."
         onset = librosa.onset.onset_strength(y=y, sr=sr)
-        _, beat_frames = librosa.beat.beat_track(onset_envelope=onset, sr=sr, units="frames")
-        beat_times = librosa.frames_to_time(beat_frames, sr=sr).tolist()
-        intervals = np.diff(beat_times)
-        tempo_value, bpm_score, tempos = compare_tempo(beat_times, onset, sr)
-        accents = np.array([max(onset[max(0, i-2):i+3]) for i in beat_frames])
+        harmonic = harmonic_filter(librosa, y, os.getenv("MUSIC_RUST_DSP"))
+        tuning = float(librosa.estimate_tuning(y=harmonic, sr=sr, n_fft=4096))
+        chroma = _chroma(harmonic, tuning)
+        timings["chroma"] = perf_counter() - started
+        return (duration, onset, tuning, chroma), timings, None
+    except Exception as exc:
+        return None, timings, f"음악 분석 실패 · {exc}"
+
+
+def _stem_features(stems, tuning, mix):
+    import librosa
+    import numpy as np
+
+    def load(name):
+        if name in stems:
+            y, _ = librosa.load(stems[name], sr=ANALYSIS_SAMPLE_RATE, mono=True)
+            if len(y) and np.max(np.abs(y)) > .0001:
+                return y
+        return None
+
+    def aligned(y, octaves):
+        return librosa.util.fix_length(_chroma(y, tuning, octaves), size=mix.shape[1])
+
+    drums = load("drums")
+    onset = None if drums is None else librosa.onset.onset_strength(y=drums, sr=ANALYSIS_SAMPLE_RATE)
+    del drums
+    low = load("bass")
+    bass = aligned(low, 3) if low is not None else np.zeros_like(mix)
+    del low
+    backing = None
+    for name in ("piano", "guitar", "other"):
+        part = load(name)
+        if part is not None:
+            if backing is None:
+                backing = part
+            else:
+                backing += librosa.util.fix_length(part, size=len(backing))
+    harmony = mix
+    if backing is not None:
+        accompaniment = aligned(backing, 6)
+        harmony = np.where(accompaniment.max(axis=0) > 0, .35 * mix + .65 * accompaniment, mix)
+    return onset, harmony, bass
+
+
+def analyze_music(audio_wav: Path, stems=None, prepared=None) -> tuple[dict, dict, str | None]:
+    features, timings, warning = prepared or prepare_source(audio_wav)
+    if features is None:
+        return unknown_music(soundfile.info(audio_wav).duration), timings, warning
+    duration, onset, tuning, chroma = features
+    try:
+        import librosa
+        sr = ANALYSIS_SAMPLE_RATE
+        started = perf_counter()
+        drums, harmony, bass = _stem_features(stems or {}, tuning, chroma)
+        timings["stem_features"] = perf_counter() - started
+        started = perf_counter()
+        tempo, bpm_score, tempos, beats, accents, tempo_segments = rhythm(onset, drums, sr, duration)
         meter, ambiguous = estimate_meter(accents)
         uncertain = ["meter"] if ambiguous else []
-        # Strong subdivisions can make a half-time estimate equally plausible.
-        midpoints = (beat_frames[:-1] + beat_frames[1:]) // 2
-        offbeats = [max(onset[max(0, i-2):i+3]) for i in midpoints]
-        if len(intervals) and tempo_value < 110 and np.mean(offbeats) > .68 * np.mean(accents):
-            bpm_score = min(bpm_score, .45)
         if bpm_score < .6:
             uncertain.append("bpm")
         timings["bpm"] = perf_counter() - started
         started = perf_counter()
-        try:
-            harmonic = harmonic_filter(librosa, y, os.getenv("MUSIC_RUST_DSP"))
-            chroma = librosa.feature.chroma_cqt(
-                y=harmonic,
-                sr=sr,
-                hop_length=CHROMA_HOP_LENGTH,
-                bins_per_octave=36,
-            )
-        except Exception:
-            chroma = librosa.feature.chroma_stft(y=y, sr=sr, hop_length=CHROMA_HOP_LENGTH, n_fft=4096)
-        chroma = normalize_chroma(chroma)
-        timings["chroma"] = perf_counter() - started
-        started = perf_counter()
-        key, mode, key_score, keys = compare_keys(chroma)
+        tonal = .85 * harmony + .15 * bass
+        key, mode, key_score, keys, ranked = rank_keys(tonal)
+        key_segments, modulation = local_keys(tonal, duration)
+        if modulation:
+            key_score = min(key_score, .55)
         if key_score < .6:
             uncertain.append("key")
         timings["key"] = perf_counter() - started
         started = perf_counter()
-        chords = estimate_chords(chroma, sr, librosa, duration, CHROMA_HOP_LENGTH, beat_times)
+        chords = estimate_chords(harmony, sr, librosa, duration, CHROMA_HOP_LENGTH, beats, bass)
         timings["chords"] = perf_counter() - started
         return {
-            "duration": round(duration, 3),
-            "bpm": round(float(tempo_value), 2),
+            "duration": round(duration, 3), "bpm": round(tempo, 2),
             "confidence": {"bpm": bpm_score, "key": key_score},
-            "candidates": {"bpm": tempos, "key": keys},
-            "meter": meter, "uncertain": uncertain,
-            "key": key,
-            "mode": mode,
-            "beats": [{"time": round(float(t), 3), "index": i + 1} for i, t in enumerate(beat_times)],
+            "candidates": {"bpm": tempos, "key": keys, "keys": ranked, "tuning": round(tuning, 3)},
+            "tempo_segments": tempo_segments, "key_segments": key_segments, "modulation": modulation,
+            "meter": meter, "uncertain": uncertain, "key": key, "mode": mode,
+            "beats": [{"time": round(t, 3), "index": i + 1} for i, t in enumerate(beats)],
             "chords": chords,
         }, timings, None
     except Exception as exc:
-        return unknown_music(soundfile.info(audio_wav).duration), timings, f"음악 분석 실패 · {exc}"
+        return unknown_music(duration), timings, f"음악 분석 실패 · {exc}"
 
 
-def compare_tempo(times, onset, sr):
-    """Reject isolated missed beats without changing the detected beat grid."""
-    import librosa
+def local_keys(chroma, duration):
     import numpy as np
 
-    intervals = np.diff(times)
-    if len(intervals) < 2:
-        return 0, 0, {}
-    mean = 60 / np.mean(intervals)
-    # Average regular intervals to smooth frame rounding and reject missed beats.
-    median = np.median(intervals)
-    regular = np.abs(intervals / median - 1) < .2
-    # Fit a straight beat grid to regular intervals to reduce endpoint jitter.
-    grid = np.cumsum(np.r_[0., intervals[regular]])
-    stable = 60 / np.polyfit(np.arange(len(grid)), grid, 1)[0] if len(grid) > 2 else mean
-    corr = librosa.autocorrelate(onset - np.mean(onset), max_size=int(sr * 1.5 / 512) + 1)
-    first = int(sr * 60 / (512 * 240)) + 1
-    pulse = 0
-    if len(corr) > first and corr[0] > 0:
-        lag = first + int(np.argmax(corr[first:]))
-        if corr[lag] > 0:
-            pulse = 60 * sr / (512 * lag)
-    agreement = abs(pulse / stable - 1) < .05
-    # A pulse at half/double time supports the period but not its metrical level.
-    related = any(abs(pulse / stable / ratio - 1) < .05 for ratio in (.5, 1, 2))
-    selected = stable if regular.mean() >= .8 and related else mean
-    score = min(1, len(intervals) / 16) * regular.mean() * (1 if agreement else .55)
-    values = {"beat_mean": mean, "grid_fit": stable, "onset": pulse}
-    return float(selected), round(float(score), 2), {k: round(float(v), 2) for k, v in values.items()}
+    count = min(int(duration // 8), max(2, round(duration / 16)))
+    if count < 2:
+        return [], False
+    edges = np.linspace(0, chroma.shape[1], count + 1, dtype=int)
+    segments = []
+    for i, (a, b) in enumerate(zip(edges, edges[1:])):
+        key, mode, strength, _ = compare_keys(chroma[:, a:b])
+        if key:
+            segments.append({"start": round(duration * i / count, 3), "end": round(duration * (i+1) / count, 3),
+                             "label": f"{key} {mode}", "confidence": strength})
+    distinct = {s["label"] for s in segments if s["confidence"] >= .6}
+    return segments, len(distinct) > 1
 
 
 def compare_keys(chroma):
+    return rank_keys(chroma)[:4]
+
+
+def rank_keys(chroma):
     """Combine Krumhansl-Kessler and Temperley pitch-class correlations."""
     import numpy as np
 
     profile = np.mean(chroma, axis=1)
     if np.std(profile) < 1e-6:
-        return "", "", 0, {}
+        return "", "", 0, {}, []
     profiles = {
         "KK": (MAJOR_PROFILE, MINOR_PROFILE),
         "Temperley": ([5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4],
@@ -162,58 +207,10 @@ def compare_keys(chroma):
     if len(set(candidates.values())) > 1:
         strength = min(strength, .5)
     key, mode = labels[best]
-    return key, mode, round(float(strength), 2), candidates
-
-
-def normalize_chroma(chroma):
-    import numpy as np
-
-    chroma = np.asarray(chroma, dtype=float)
-    column_max = np.max(chroma, axis=0, keepdims=True)
-    return chroma / np.maximum(column_max, 1e-9)
-
-
-def estimate_chords(chroma, sr: int, librosa, duration: float, hop_length: int, beat_times: list[float] | None = None) -> list[dict]:
-    import numpy as np
-
-    frames = chroma.shape[1]
-    if frames == 0:
-        return []
-    times = librosa.frames_to_time(np.arange(frames), sr=sr, hop_length=hop_length)
-    boundaries = chord_boundaries(duration, beat_times)
-    chords = []
-    for start_time, end_time in zip(boundaries, boundaries[1:]):
-        start = int(np.searchsorted(times, start_time, side="left"))
-        end = int(np.searchsorted(times, end_time, side="right"))
-        start = min(start, frames - 1)
-        segment = np.mean(chroma[:, start:max(start + 1, end)], axis=1)
-        label, confidence = estimate_chord_label(segment)
-        chords.append(
-            {
-                "start": round(min(float(duration), start_time), 3),
-                "end": round(max(start_time, end_time), 3),
-                "label": label,
-                "confidence": round(confidence, 3),
-            }
-        )
-    return normalize_chords(merge_adjacent_chords(smooth_chords(chords)), duration)
-
-
-def chord_boundaries(duration: float, beat_times: list[float] | None) -> list[float]:
-    if duration <= 0:
-        return [0.0]
-    beats = sorted({round(float(t), 3) for t in beat_times or [] if 0 < float(t) < duration})
-    if len(beats) >= 4:
-        return [0.0, *beats, round(duration, 3)]
-
-    step = 1.0
-    boundaries = [0.0]
-    current = step
-    while current < duration:
-        boundaries.append(round(current, 3))
-        current += step
-    boundaries.append(round(duration, 3))
-    return boundaries
+    ranked = [{"label": " ".join(labels[i]), "score": round(float(combined[i]), 3),
+               "KK": round(float(scores[0][i]), 3), "Temperley": round(float(scores[1][i]), 3)}
+              for i in np.argsort(-combined)[:3]]
+    return key, mode, round(float(strength), 2), candidates, ranked
 
 
 @lru_cache(maxsize=1)
@@ -240,66 +237,89 @@ def chord_templates() -> list[tuple[str, object, float]]:
     return result
 
 
-def estimate_chord_label(chroma_vector) -> tuple[str, float]:
+def _boundaries(chroma, beats, duration, step):
+    """Snap nearby beats to harmonic changes and keep off-beat changes."""
+    import numpy as np
+    from scipy.signal import find_peaks
+
+    n = chroma.shape[1]
+    radius = max(1, round(.12 / step))
+    prefix = np.cumsum(np.pad(chroma, ((0, 0), (1, 0))), axis=1)
+    indices = np.arange(n)
+    left = prefix[:, indices] - prefix[:, np.maximum(0, indices - radius)]
+    right = prefix[:, np.minimum(n, indices + radius)] - prefix[:, indices]
+    product = np.linalg.norm(left, axis=0) * np.linalg.norm(right, axis=0)
+    novelty = 1 - np.sum(left * right, axis=0) / np.maximum(product, 1e-9)
+    novelty[0] = 0
+    peaks, _ = find_peaks(novelty, height=.12, prominence=.065, distance=max(1, round(.15 / step)))
+    changes = (peaks - .5) * step
+    edges = set(changes.tolist())
+    for beat in beats if len(beats) >= 3 else np.arange(1, duration, 1):
+        if not np.any(abs(changes - beat) < .11):
+            edges.add(beat)
+    return [0., *sorted(t for t in edges if .07 < t < duration - .07), duration]
+
+
+def _decode(scores, lengths):
+    """Best path with a small cost per change. Strong short events can win."""
     import numpy as np
 
-    vector = np.asarray(chroma_vector, dtype=float)
-    norm = np.linalg.norm(vector)
-    if norm <= 1e-9:
-        return "N", 0.0
-    vector = vector / norm
-    best = (-1.0, "N")
-    for label, template, penalty in chord_templates():
-        score = float(np.dot(vector, template)) - penalty
-        best = max(best, (score, label), key=lambda item: item[0])
-    confidence = min(1.0, max(0.0, best[0]))
-    if confidence < 0.5:
-        return "N", confidence
-    return best[1], confidence
+    costs = scores * np.clip(lengths[:, None] / .35, .55, 1.5)
+    parents = []
+    for i in range(1, len(costs)):
+        previous = costs[i-1]
+        best = np.argmax(previous)
+        switch = previous[best] - .035
+        parents.append(np.where(previous < switch, best, np.arange(len(previous))))
+        costs[i] += np.maximum(previous, switch)
+    path = [np.argmax(costs[-1])]
+    for choices in reversed(parents):
+        path.append(choices[path[-1]])
+    return path[::-1]
 
 
-def smooth_chords(chords: list[dict]) -> list[dict]:
-    if len(chords) < 3:
-        return chords
-    smoothed = [dict(chord) for chord in chords]
-    for index in range(1, len(chords) - 1):
-        previous_label = smoothed[index - 1]["label"]
-        next_label = chords[index + 1]["label"]
-        current = smoothed[index]
-        duration = float(current["end"]) - float(current["start"])
-        if previous_label == next_label and current["label"] != previous_label and (duration < 0.9 or current["confidence"] < 0.62):
-            current["label"] = previous_label
-            current["confidence"] = round((current["confidence"] + smoothed[index - 1]["confidence"]) / 2, 3)
-    return smoothed
+def estimate_chords(chroma, sr, librosa, duration, hop_length, beat_times=None, bass=None):
+    import numpy as np
 
-
-def merge_adjacent_chords(chords: list[dict]) -> list[dict]:
-    merged: list[dict] = []
-    for chord in chords:
-        if merged and merged[-1]["label"] == chord["label"]:
-            merged[-1]["end"] = chord["end"]
-            merged[-1]["confidence"] = round((merged[-1]["confidence"] + chord["confidence"]) / 2, 3)
-        else:
-            merged.append(chord)
-    return merged
-
-
-def normalize_chords(chords: list[dict], duration: float) -> list[dict]:
-    if duration <= 0:
-        return chords
-    if not chords:
-        return [{"start": 0.0, "end": round(duration, 3), "label": "N", "confidence": 0.0}]
-
-    normalized: list[dict] = []
-    previous_end = 0.0
-    for chord in chords:
-        start = max(0.0, min(float(chord["start"]), duration))
-        end = max(start, min(float(chord["end"]), duration))
-        if normalized and start > previous_end:
-            normalized[-1]["end"] = round(start, 3)
-        normalized.append({**chord, "start": round(start, 3), "end": round(end, 3)})
-        previous_end = end
-
-    normalized[0]["start"] = 0.0
-    normalized[-1]["end"] = round(duration, 3)
-    return normalized
+    if duration <= 0 or not chroma.shape[1]:
+        return []
+    edges = _boundaries(chroma, beat_times or [], duration, hop_length / sr)
+    times = librosa.frames_to_time(np.arange(chroma.shape[1]), sr=sr, hop_length=hop_length)
+    cuts = np.searchsorted(times, edges)
+    cuts[-1] = len(times)
+    labels, vectors, penalties = zip(*chord_templates())
+    vectors = np.asarray(vectors)
+    penalties = np.asarray(penalties)
+    roots = np.repeat(np.arange(12), len(labels) // 12)
+    labels = (*labels, "N")
+    scores = []
+    for a, b in zip(cuts, cuts[1:]):
+        a = min(a, len(times)-1)
+        window = slice(a, max(a+1, b))
+        segment = chroma[:, window].mean(axis=1)
+        norm = np.linalg.norm(segment)
+        fit = vectors @ (segment / max(norm, 1e-9)) - penalties
+        if bass is not None:
+            low = bass[:, window].mean(axis=1)
+            fit += .12 * (low[roots] - low.max() * fit)
+        scores.append(np.r_[fit, .56 if norm > .1 else 1.])
+    scores = np.array(scores)
+    lengths = np.diff(edges)
+    path = _decode(scores, lengths)
+    changes = np.r_[0, np.flatnonzero(np.diff(path)) + 1, len(path)]
+    chords = []
+    for a, b in zip(changes, changes[1:]):
+        selected = path[a]
+        fit = np.average(scores[a:b], weights=lengths[a:b], axis=0)
+        others = [i for i in np.argsort(-fit) if i != selected]
+        margin = float(fit[selected] - fit[others[0]])
+        confidence = max(0., min(1., float(fit[selected]), margin / .10))
+        if labels[selected] == "N":
+            confidence = 0.
+        confidence = round(confidence, 3)
+        chords.append({"start": round(float(edges[a]), 3), "end": round(float(edges[b]), 3),
+                       "label": labels[selected], "confidence": confidence,
+                       "uncertain": confidence < .7, "margin": round(margin, 3),
+                       "candidates": [{"label": labels[i], "score": round(float(fit[i]), 3)}
+                                      for i in [selected, *others[:2]]]})
+    return chords

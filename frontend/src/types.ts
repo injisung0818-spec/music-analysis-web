@@ -29,11 +29,22 @@ export interface Beat {
   index: number;
 }
 
-export interface Chord {
+export interface Candidate {
+  label: string;
+  score: number;
+}
+
+export interface MusicSegment {
   start: number;
   end: number;
-  label: string;
   confidence: number;
+}
+
+export interface Chord extends MusicSegment {
+  candidates?: Candidate[];
+  uncertain?: boolean;
+  margin?: number;
+  label: string;
 }
 
 export interface StemAsset {
@@ -64,8 +75,21 @@ export interface Analysis {
   meter?: number;
   uncertain?: string[];
   confidence?: { bpm: number; key: number };
+  tempo_segments?: (MusicSegment & { bpm: number })[];
+  key_segments?: (MusicSegment & { label: string })[];
+  modulation?: boolean;
   candidates?: {
-    bpm?: { beat_mean?: number; grid_fit?: number; onset?: number };
+    bpm?: {
+      beat_mean?: number;
+      grid_fit?: number;
+      onset?: number;
+      ambiguous?: boolean;
+      primary?: "mix" | "drums";
+      sources?: { mix?: number; drums?: number };
+      ranked?: { bpm: number; score: number }[];
+    };
+    keys?: (Candidate & { KK: number; Temperley: number })[];
+    tuning?: number;
     key?: { KK?: string; Temperley?: string };
   };
   midi_requested?: boolean;

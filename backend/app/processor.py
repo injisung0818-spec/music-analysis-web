@@ -19,7 +19,7 @@ from typing import Literal, TypeVar
 import soundfile
 
 from .midi_cache import cache_signature, mark_midi, reuse_midi
-from .music_analysis import analyze_music, unknown_music
+from .music_analysis import analyze_music, prepare_source, unknown_music
 from .other_instruments import detect_other
 from .separation import Engine, SeparationPlan, stem_worker
 
@@ -118,16 +118,19 @@ class MusicProcessor:
             stem_audio = None
             cached_stem_job = None
             need_music = state.music_analysis or state.midi
-            music_key = music_cache_key(digest) if need_music and digest and self.load_cached_music else None
-            cached_music = await self.load_cached_music(music_key) if music_key and self.load_cached_music else None
-            parallel = os.getenv("MUSIC_PARALLEL_ANALYSIS") == "long" and soundfile.info(converted).duration >= 120
-            if need_music and cached_music is None and (parallel or (
-                os.getenv("MUSIC_PARALLEL_ANALYSIS") != "long" and env_flag("MUSIC_PARALLEL_ANALYSIS")
-            )):
-                music_task = asyncio.create_task(finish_thread_on_cancel(analyze_music, converted))
+
+            def start_source_analysis():
+                nonlocal music_task
+                mode = os.getenv("MUSIC_PARALLEL_ANALYSIS")
+                parallel = (soundfile.info(converted).duration >= 120 if mode == "long"
+                            else env_flag("MUSIC_PARALLEL_ANALYSIS"))
+                if need_music and parallel and music_task is None:
+                    music_task = asyncio.create_task(finish_thread_on_cancel(prepare_source, converted))
+
             started = perf_counter()
             try:
-                stem_paths, stem_audio, cached_stem_job = await self._separate_stems(converted, stems_dir, state, digest)
+                stem_paths, stem_audio, cached_stem_job = await self._separate_stems(
+                    converted, stems_dir, state, digest, start_source_analysis)
             except (RuntimeError, OSError) as exc:
                 state.separation_status = "failed"
                 state.separation_error = str(exc)
@@ -140,8 +143,17 @@ class MusicProcessor:
             message = "템포, 박자, 키, 코드 분석 중" if need_music else "스템 파형 생성 중"
             await self._set(state, "running", 0.55, message)
 
-            if need_music and music_task is None and cached_music is None:
-                music_task = asyncio.create_task(finish_thread_on_cancel(analyze_music, converted))
+            # Stem evidence is specific to the actual separation plan, including CPU retries.
+            music_key = None
+            if need_music and digest and self.load_cached_music and (not stem_paths or state.separation_cache_key):
+                music_key = music_cache_key(digest, state.separation_cache_key)
+            cached_music = await self.load_cached_music(music_key) if music_key and self.load_cached_music else None
+            if need_music:
+                prepared = await music_task if music_task is not None else None
+                music_task = None
+                if cached_music is None:
+                    music_task = asyncio.create_task(
+                        finish_thread_on_cancel(analyze_music, converted, stem_paths, prepared))
             started = perf_counter()
             waveforms = await self._waveforms(stem_paths, state)
             state.timings["waveforms"] = perf_counter() - started
@@ -213,12 +225,7 @@ class MusicProcessor:
             result = {
                 "job_id": state.id,
                 "original_filename": state.original_filename,
-                "duration": analysis["duration"],
-                "bpm": analysis["bpm"],
-                "key": analysis["key"],
-                "mode": analysis["mode"],
-                "beats": analysis["beats"],
-                "chords": analysis["chords"],
+                **analysis,
                 "stems": stem_assets,
                 "stem_audio": stem_audio,
                 "other_instruments": other_instruments,
@@ -227,10 +234,6 @@ class MusicProcessor:
                 "actual_separation_engine": state.actual_separation_engine,
                 "separation_cache_hit": state.separation_cache_hit,
                 "music_analysis": need_music,
-                "meter": analysis["meter"],
-                "uncertain": analysis["uncertain"],
-                "confidence": analysis["confidence"],
-                "candidates": analysis["candidates"],
                 "midi_version": 2,
                 "all_midi_url": midi_url("all_tracks"),
                 "quantized_all_midi_url": midi_url("all_tracks_quantized"),
@@ -300,7 +303,8 @@ class MusicProcessor:
         return target
 
     async def _separate_stems(
-        self, audio_wav: Path, stems_dir: Path, state: JobState, input_digest: str | None = None
+        self, audio_wav: Path, stems_dir: Path, state: JobState, input_digest: str | None = None,
+        start_source_analysis: Callable[[], None] | None = None,
     ) -> tuple[dict[str, Path], dict[str, int], Path | None]:
         if not env_flag("MUSIC_ENABLE_DEMUCS", True):
             raise RuntimeError("이 서버에서는 Demucs 스템 분리가 비활성화되어 있습니다.")
@@ -313,7 +317,7 @@ class MusicProcessor:
             reason = str(exc)
         else:
             try:
-                return await self._run_separation(plan, audio_wav, stems_dir, state, input_digest)
+                return await self._run_separation(plan, audio_wav, stems_dir, state, input_digest, start_source_analysis)
             except (RuntimeError, OSError) as exc:
                 if not plan.accelerated:
                     raise
@@ -323,12 +327,13 @@ class MusicProcessor:
         await self._set(state, "running", 0.16, "PyTorch CPU에서 스템 분리 재시도 중")
         try:
             plan = SeparationPlan.build("torch", cpu_retry=True)
-            return await self._run_separation(plan, audio_wav, stems_dir, state, input_digest)
+            return await self._run_separation(plan, audio_wav, stems_dir, state, input_digest, start_source_analysis)
         except (RuntimeError, OSError) as exc:
             raise RuntimeError(f"가속 분리 실패 · {reason} / PyTorch CPU 재시도 실패 · {exc}") from exc
 
     async def _run_separation(
-        self, plan: SeparationPlan, audio_wav: Path, stems_dir: Path, state: JobState, input_digest: str | None
+        self, plan: SeparationPlan, audio_wav: Path, stems_dir: Path, state: JobState, input_digest: str | None,
+        start_source_analysis: Callable[[], None] | None = None,
     ) -> tuple[dict[str, Path], dict[str, int], Path | None]:
         if plan.engine != "mlx" and not demucs_installed():
             raise RuntimeError("이 서버의 Python 환경에 Demucs가 없습니다. start.command 또는 requirements-optional.txt로 설치하세요.")
@@ -358,6 +363,8 @@ class MusicProcessor:
                 await self._set(state, "running", 0.52, "저장된 6개 스템 재사용")
                 return published, metadata, cached_job
 
+        if start_source_analysis:
+            start_source_analysis()
         inference_start = None
         launch = perf_counter()
         started = False
@@ -488,18 +495,18 @@ async def stop_analysis(task: asyncio.Task | None) -> None:
             await task
 
 
-def music_cache_key(digest: str) -> str | None:
+def music_cache_key(digest: str, separation_key: str | None = None) -> str | None:
     try:
         versions = tuple(version(name) for name in ("librosa", "numpy", "scipy", "soxr", "soundfile"))
     except PackageNotFoundError:
         return None
-    return hashlib.sha256(json.dumps(("music-analysis-v4", digest, versions)).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(("music-analysis-v5", digest, separation_key, versions)).encode()).hexdigest()
 
 
 def read_cached_music(path: Path) -> dict | None:
     try:
         analysis = json.loads((path / "analysis.json").read_text())
-        fields = ("duration", "bpm", "key", "mode", "beats", "chords", "meter", "uncertain", "confidence", "candidates")
+        fields = unknown_music(0).keys()
         return {field: analysis[field] for field in fields}
     except (OSError, ValueError, KeyError, TypeError):
         return None

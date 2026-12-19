@@ -830,7 +830,7 @@ export default function App() {
           <section className="focusAnalysis" aria-label="곡 분석">
             <strong>곡 분석</strong>
             {rawAnalysis && !analysisSkipped && (
-              <MusicCorrection key={rawAnalysis.job_id} raw={rawAnalysis} edit={correction}
+              <MusicCorrection key={rawAnalysis.job_id} raw={rawAnalysis} edit={correction} seek={seek}
                 save={value => setSongs(prev => prev.map(row =>
                   row.id === song.id ? { ...row, correction: value } : row
                 ))} />
@@ -1606,7 +1606,7 @@ function formatTime(seconds: number) {
 function getCurrentChord(analysis: Analysis | null, time: number) {
   if (!analysis || !analysis.chords.length) return "--";
   const chord = analysis.chords.find((item) => time >= item.start && time < item.end) ?? analysis.chords[analysis.chords.length - 1];
-  return chord ? chord.label + (chord.confidence < .7 ? "?" : "") : "--";
+  return chord ? chord.label + ((chord.uncertain ?? chord.confidence < .7) ? "?" : "") : "--";
 }
 
 function clamp(value: number, min: number, max: number) {

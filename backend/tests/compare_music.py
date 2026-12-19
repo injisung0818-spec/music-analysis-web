@@ -25,7 +25,8 @@ def compare(path):
                 else:
                     mix += samples
             sf.write(audio, mix, sr, subtype="FLOAT")
-        result, _, warning = analyze_music(audio)
+        stems = {s: path / f"{s}.wav" for s in STEMS} if path.is_dir() else None
+        result, _, warning = analyze_music(audio, stems)
         if warning:
             raise ValueError(warning)
         fields = ("duration", "bpm", "key", "mode", "candidates", "confidence")

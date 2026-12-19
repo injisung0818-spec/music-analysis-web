@@ -30,8 +30,8 @@ def recompute(root: Path) -> dict:
             else:
                 mix += samples
         sf.write(mix_path, mix, sr, subtype="FLOAT")
-        del mix
-        result, _, warning = analyze_music(mix_path)
+        del mix, samples
+        result, _, warning = analyze_music(mix_path, {path.stem: path for path in paths})
         if warning:
             raise ValueError(warning)
     return {**result, "other_instruments": detect_other(root / "stems" / "other.wav")}
@@ -51,6 +51,7 @@ async def update_analysis(root: Path) -> dict:
         # Invalidate the stored music cache identity after analyzing reconstructed audio.
         job_path = root / "job.json"
         job = json.loads(job_path.read_text())
+        job["music_analysis"] = True
         job["music_cache_key"] = None
         job["music_cache_hit"] = False
         for dest, data in ((job_path, job), (path, previous)):
