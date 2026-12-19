@@ -102,13 +102,13 @@ export class Player {
     return buffer.duration;
   }
 
-  configure(score: Score, map: TimeMap, focus: string) {
+  configure(score: Score, map: TimeMap) {
     this.map = map;
     this.midiDuration = map.seconds(durationTicks(score));
     this.until = Math.max(this.midiDuration, this.original?.duration ?? 0);
     const solo = score.tracks.some(t => t.solo);
     this.lanes = score.tracks
-      .filter(t => !t.muted && (solo ? t.solo : !focus || t.id === focus))
+      .filter(t => !t.muted && (!solo || t.solo))
       .map(t => laneFor(t, map));
     if (this.playing) this.start(this.time);
   }

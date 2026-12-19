@@ -76,7 +76,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     player.current = engine;
     return () => { player.current = undefined; engine.close(); };
   }, []);
-  useEffect(() => { player.current!.configure(score, map, focus); }, [score, map, focus]);
+  useEffect(() => { player.current!.configure(score, map); }, [score, map]);
   useEffect(() => {
     if (!playing) return;
     let frame = 0;

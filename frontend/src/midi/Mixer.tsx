@@ -72,7 +72,7 @@ export function Mixer({score, focus, choose, update, readonly, name, map, durati
           <div>
             <button disabled={readonly} aria-label={t.name+" 음소거"} title="음소거" aria-pressed={t.muted}
               onClick={() => update(t,{muted:!t.muted})}>M</button>
-            <button disabled={readonly} aria-label={t.name+" 단독 재생"} title="단독 재생 · 트랙 선택보다 우선" aria-pressed={t.solo}
+            <button disabled={readonly} aria-label={t.name+" 단독 재생"} title="단독 재생" aria-pressed={t.solo}
               onClick={() => update(t,{solo:!t.solo})}>S</button>
             <input aria-label={t.name+" 볼륨"} disabled={readonly} type="range" min="0" max="100" value={t.volume}
               style={{accentColor:color}} onChange={e => update(t,{volume:Number(e.target.value)})}/>
