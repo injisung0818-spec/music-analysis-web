@@ -26,20 +26,60 @@
 .msTransport {gap:12px}
 .msTransport strong {font:600 19px ui-monospace,monospace;color:var(--aqua)}
 .msTransport b {font-size:12px;padding:0 7px}
-.msWork {display:grid;grid-template-columns:236px minmax(0,1fr);min-height:0;flex:1}
-.msMixer {overflow:auto;border-right:1px solid var(--edge);background:#191c21}
-.msMixer section {display:grid;gap:8px;padding:10px 13px;border-left:3px solid;border-bottom:1px solid var(--edge)}
-.msMixer section.focused {background:#2a3039}
-.msMixer section div {display:flex;align-items:center;gap:6px;min-width:0}
-.msMixer .msAll {width:100%;height:51px;justify-content:flex-start;padding:0 16px;border-radius:0;gap:10px;border:none}
+.msWork,.msSplit {display:flex;flex-direction:column;min-height:0;flex:1}
+.msTrackPane {
+  flex:none;height:fit-content;max-height:42dvh;overflow:auto;overscroll-behavior:contain;
+  background:#191c21;scrollbar-color:#494e56 #1c2025;
+}
+.msMixer {--ms-track-width:230px}
+.msSplitHandle {
+  position:relative;z-index:1;flex:0 0 3px;
+  background:#566070;cursor:row-resize;touch-action:none;user-select:none;
+}
+.msSplitHandle::before {content:"";position:absolute;inset:-4px 0}
+.msSplitHandle:hover,.msSplitHandle:active,.msSplitHandle:focus-visible {background:var(--aqua)}
+.msSplitHandle:focus-visible {outline:none}
+
+.msArrangementRuler,.msTrackRow {display:grid;grid-template-columns:var(--ms-track-width) minmax(0,1fr)}
+.msArrangementRuler {position:sticky;top:0;z-index:2;background:#272c33;border-bottom:1px solid var(--edge)}
+.msTrackRow {border-bottom:1px solid var(--edge)}
+.msMixer .msAll,.msTrackControls {position:sticky;left:0;z-index:1;border-right:1px solid var(--edge)}
+.msMixer .msAll {height:36px;justify-content:flex-start;padding:0 12px;border-radius:0;gap:10px}
 .msAll span,.msInspect small {margin-left:auto}
-.msMixer section :is(button,a) {height:25px;min-width:26px;padding:0 5px;font-size:11px;font-weight:600}
-.msMixer :is(a,.msTrack) {background:none;border:none}
-.msMixer button.msTrack {min-width:0;font-size:14px;flex:1;justify-content:flex-start;padding:0}
+.msTrackControls {display:grid;gap:3px;padding:5px 10px;border-left:3px solid var(--ms-track-color);background:#20242a}
+.msTrackRow.focused .msTrackControls {background:#2b3440}
+.msTrackControls > div {display:flex;align-items:center;gap:6px;min-width:0}
+.msTrackControls :is(button,a) {height:23px;min-width:25px;padding:0 5px;font-size:11px;font-weight:600}
+.msTrackControls :is(a,.msTrack) {background:none;border:none}
+.msTrackControls button.msTrack {min-width:0;font-size:13px;flex:1;justify-content:flex-start;padding:0}
 .msTrack b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msMixer select {width:100%;height:27px;font-size:12px}
-.msMixer input {width:70px}
-.msMain {display:flex;flex-direction:column;min-width:0;min-height:0}
+.msTrackControls select {width:100%;height:23px;font-size:12px}
+.msTimeRuler,.msLane {position:relative;overflow:hidden}
+.msTimeRuler {
+  display:flex;align-items:center;cursor:ew-resize;
+  background:repeating-linear-gradient(to right, #566070 0 1px, transparent 1px 20%);
+}
+.msTimeRuler span {position:absolute;transform:translateX(-50%);white-space:nowrap}
+.msTimeRuler span:first-child {transform:translateX(5px)}
+.msTimeRuler span:last-child {transform:translateX(calc(-100% - 5px))}
+.msLane {display:flex;align-items:center;background:repeating-linear-gradient(to right, var(--edge) 0 1px, transparent 1px 20%)}
+.msTimeRuler::after,.msLane::after {
+  position:absolute;content:"";top:0;bottom:0;left:clamp(0px,var(--ms-position),calc(100% - 2px));
+  width:2px;background:#ff816d;pointer-events:none;
+}
+.msMixer button.msClip {
+  position:relative;width:100%;height:44px;overflow:hidden;
+  background:color-mix(in srgb,var(--ms-track-color) 14%,#20242a);
+  border:1px solid color-mix(in srgb,var(--ms-track-color) 42%,var(--edge));border-radius:4px;
+}
+.msMixer button.msClip:hover,.msMixer button.msClip[aria-pressed=true] {
+  background:color-mix(in srgb,var(--ms-track-color) 25%,#20242a);border-color:var(--ms-track-color);
+}
+.msClip:focus-visible {outline:2px solid white;outline-offset:-3px}
+.msMixer .msClip svg {position:absolute;inset:0;width:100%;height:100%;stroke:var(--ms-track-color)}
+.msClip path {stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke;fill:none}
+.msRollTitle {flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;font-size:13px;margin:0 8px 0 0}
+.msMain {display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
 .msTools {padding:9px 12px;gap:5px}
 .msTools button {padding:0 8px;border-color:transparent}
 .msTools select {width:112px;font-size:12px}
@@ -56,9 +96,9 @@
 .mrWindow {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#494e56 #1c2025}
 .mrCanvas {position:relative;min-width:100%;min-height:100%;user-select:none;touch-action:none;background:#20242a}
 .mrCanvas.pen {cursor:crosshair}
-.mrCanvas .mrHeader {position:sticky;top:0;z-index:6;height:44px;background:#272c33;border-bottom:1px solid #13171a;cursor:pointer;overflow:clip}
-.mrHeader span {position:absolute;inset-block:0;padding:4px 6px;border-left:1px solid #4c5462;font-size:12px}
-.mrHeader small {display:block;color:var(--sub);margin-top:2px;font-size:10px}
+.mrCanvas .mrHeader {position:sticky;top:0;z-index:6;height:var(--mr-header-height);background:#272c33;border-bottom:1px solid #13171a;cursor:pointer;overflow:clip}
+.mrHeader span {position:absolute;inset-block:0;display:flex;align-items:center;gap:5px;padding:0 6px;border-left:1px solid #4c5462;font-size:12px;white-space:nowrap}
+.mrHeader small {color:var(--sub);font-size:10px}
 .mrRow {position:absolute;width:100%;border-bottom:1px solid #171a20}
 .mrRow.black {background:#1c1f25}
 .mrKey {position:sticky;left:0;width:100px;height:100%;display:flex;justify-content:flex-end;align-items:center;gap:5px;z-index:5;background:#c0c9d3;color:#232931;font-size:11px;padding:0 6px;cursor:default}
@@ -76,20 +116,20 @@
 .mrNote i:last-child {right:0}
 .mrNote i:hover {background:#ffffff88}
 .mrHead {z-index:4;background:#ff816d;width:2px}
-.mrHead:before {content:"";display:block;position:sticky;top:44px;transform:translateX(-5px);border:6px solid transparent;border-top:9px solid #ff816d;width:0}
+.mrHead:before {content:"";display:block;position:sticky;top:var(--mr-header-height);transform:translateX(-5px);border:6px solid transparent;border-top:9px solid #ff816d;width:0}
 .mrBox {position:absolute;pointer-events:none;z-index:3;background:#77caff2a;border:1px solid var(--aqua)}
 @media(max-width:1100px){
-  .msWork {grid-template-columns:200px minmax(0,1fr)}
   .msBar {gap:5px;padding-inline:8px}
   .msBar .msStatus,.msBar>svg,.msInspect small {display:none}
   .msTools select {width:90px}
-  .msMixer section {padding:9px}
 }
 .mrCanvas:focus {outline:none}
 @media(max-width:760px) {
-  .msWork {grid-template-columns:166px minmax(0,1fr)}
-  .msMixer section div {gap:3px}
-  .msMixer section small {display:none}
-  .msMixer button.msTrack {font-size:12px}
-  .msMixer section {padding:8px}
+  .msMixer {--ms-track-width:164px}
+  .msTrackControls {padding-inline:6px}
+  .msTrackControls > div {gap:4px}
+  .msTrackControls small {display:none}
+  .msTimeRuler span {font-size:10px}
+  .msTimeRuler span:nth-child(even):not(:last-child) {display:none}
+  .msRollTitle {max-width:120px}
 }

@@ -1,5 +1,6 @@
+import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
-import { ClipboardPaste, Copy, Magnet, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
@@ -8,11 +9,15 @@ import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
 import { Transport } from "./Transport";
 import { ExportMidi, Mixer } from "./Mixer";
+import { EditorSplit } from "./EditorSplit";
 
 type Props = {
+  volume: MasterVolumeProps;
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
   dirty: MutableRefObject<boolean>; onSaved: () => void; report: (text: string) => void;
 };
+const DEFAULT_ZOOM = 104;
+const MAX_ZOOM = 720;
 let serial = 0;
 const newId = () => "new-" + Date.now() + "-" + ++serial;
 const grids: Record<string, number> = {"1/4":1,"1/8":2,"1/16":4,"1/32":8,"1/4 셋잇단":1.5,"1/8 셋잇단":3,"1/16 셋잇단":6,"1/32 셋잇단":12};
@@ -32,7 +37,7 @@ function Field({label, value, min, max, apply, disabled, mixed}: {
     }}/></label>;
 }
 
-export function Session({project, initialTime, menu, exit, dirty, report, onSaved}: Props) {
+export function Session({project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
   const [edit, setEdit] = useState(project.edit);
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
@@ -47,7 +52,9 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const [grid, setGrid] = useState("1/16");
   const [magnet, setMagnet] = useState(true);
   const [draw, setDraw] = useState(false);
-  const [zoom, setZoom] = useState(104);
+  const [manualZoom, setManualZoom] = useState<number>(DEFAULT_ZOOM);
+  const [fitTimeline, setFitTimeline] = useState(false);
+  const [timelineWidth, setTimelineWidth] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [position, setPosition] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
@@ -57,6 +64,11 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const tick = map.ticks(position);
   const length = useMemo(() => durationTicks(score), [score]);
   const duration = Math.max(map.seconds(length), audioDuration);
+  const end = Math.max(length, map.ticks(duration));
+  const fitZoom = timelineWidth
+    ? Math.min(DEFAULT_ZOOM, Math.max(1, timelineWidth - 2) / (end / score.ppq + 4))
+    : DEFAULT_ZOOM;
+  const zoom = fitTimeline ? fitZoom : manualZoom;
   useEffect(() => { if (position > duration) setPosition(duration); }, [position, duration]);
   const step = magnet ? score.ppq / grids[grid] : 0;
   const first = selected[0]?.note;
@@ -66,7 +78,8 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     player.current = engine;
     return () => { player.current = undefined; engine.close(); };
   }, []);
-  useEffect(() => { player.current!.configure(score, map, focus); }, [score, map, focus]);
+  useEffect(() => { player.current!.setVolume(volume.value); }, [volume.value]);
+  useEffect(() => { player.current!.configure(score, map); }, [score, map]);
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
@@ -79,6 +92,12 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
   }, [playing]);
+
+  function changeZoom(factor: number) {
+    const next = zoom * factor;
+    setFitTimeline(next <= fitZoom);
+    setManualZoom(clamp(next, fitZoom, MAX_ZOOM));
+  }
 
   function toggle() {
     const engine = player.current!;
@@ -158,6 +177,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
       if ((e.target as HTMLElement).matches("input,select,textarea") || e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
+      if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
       else if (mod && k === "KeyZ") travel(!e.shiftKey);
@@ -179,6 +199,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     setReadonly(original); select(new Set()); setDraw(false); report("");
   };
   const velocity = (value: number) => change(new Map([...ids].map(id => [id, {velocity:value}])));
+  const focusedTrack = score.tracks.find(t => t.id === focus);
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
@@ -191,58 +212,63 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
       <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
       <ExportMidi score={score} name={project.name}/>
     </header>
-    <Transport player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
+    <Transport volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
       stop={() => {player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
-      <Mixer score={score} focus={focus} name={project.name} readonly={readonly}
-        choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
-        update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
-      <section className="msMain">
-        <div className="msBar msTools">
-          {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
-          {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
-          <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
-            onChange={e => setTarget(e.target.value)}>
-            {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <i/>
-          {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
-          <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
-            {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
-          </select>
-          <i/>
-          {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
-          {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
-          {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
-          {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
-          {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
-          <span style={{marginLeft:"auto"}}/>
-          {btn("축소", <ZoomOut/>, () => setZoom(zoom / 1.5), zoom <= 18)}
-          {btn("확대", <ZoomIn/>, () => setZoom(zoom * 1.5), zoom >= 720)}
-        </div>
-        <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
-          end={Math.max(length,map.ticks(duration))} edit={change}
-          add={(start, pitch) => change(new Map(), [{track:target, note:{
-            id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
-          }}])}/>
-        <footer className="msBar msInspect">
-          {first ? <>
-            <b>{ids.size > 1 ? ids.size + "개 선택" : pitchName(first.pitch, score.tracks.find(t => t.id === selected[0].track)?.channel === 9)}</b>
-            <Field label="음높이" value={first.pitch} min={0} max={127} disabled={singleOff}
-              apply={pitch => change(new Map([[first.id,{pitch}]]))}/>
-            <Field label="시작 틱" value={first.start} min={0} max={0xffffff} disabled={singleOff}
-              apply={start => change(new Map([[first.id,{start}]]))}/>
-            <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
-              apply={length => change(new Map([[first.id,{length}]]))}/>
-            <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
-            <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
-          </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
-            "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
-          <small>{score.ppq} PPQ</small>
-        </footer>
-      </section>
+      <EditorSplit arrangement={
+        <Mixer score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
+          choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
+          update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
+      }>
+        <section className="msMain" aria-label="피아노 롤">
+          <div className="msBar msTools">
+            <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
+            {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
+            {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
+            <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
+              onChange={e => setTarget(e.target.value)}>
+              {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <i/>
+            {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
+            <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
+              {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
+            </select>
+            <i/>
+            {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
+            {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+            {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
+            {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
+            {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
+            <span style={{marginLeft:"auto"}}/>
+            {btn("축소", <ZoomOut/>, () => changeZoom(1 / 1.5), zoom <= fitZoom)}
+            {btn("확대", <ZoomIn/>, () => changeZoom(1.5), zoom >= MAX_ZOOM)}
+            {btn("곡 전체 보기", <MoveHorizontal/>, () => setFitTimeline(true), false, fitTimeline)}
+          </div>
+          <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
+            end={end} edit={change} onTimelineWidth={setTimelineWidth}
+            add={(start, pitch) => change(new Map(), [{track:target, note:{
+              id:newId(), start, pitch, length:Math.max(1, Math.round(score.ppq / grids[grid])), velocity:90, release:0, bends:[]
+            }}])}/>
+          <footer className="msBar msInspect">
+            {first ? <>
+              <b>{ids.size > 1 ? ids.size + "개 선택" : pitchName(first.pitch, score.tracks.find(t => t.id === selected[0].track)?.channel === 9)}</b>
+              <Field label="음높이" value={first.pitch} min={0} max={127} disabled={singleOff}
+                apply={pitch => change(new Map([[first.id,{pitch}]]))}/>
+              <Field label="시작 틱" value={first.start} min={0} max={0xffffff} disabled={singleOff}
+                apply={start => change(new Map([[first.id,{start}]]))}/>
+              <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
+                apply={length => change(new Map([[first.id,{length}]]))}/>
+              <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
+              <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
+            </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
+              "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
+            <small>{score.ppq} PPQ</small>
+          </footer>
+        </section>
+      </EditorSplit>
     </div>
   </>;
 }

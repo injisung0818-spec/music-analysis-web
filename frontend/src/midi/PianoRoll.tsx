@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { clamp, clockText, colors, drums, endOf, pitchName, snap, type Note, type Score, type TimeMap } from "./model";
 import { dragChanges, entries, type Change, type Gesture, type Entry } from "./editing";
 
-const ROW = 21, HEADER = 44, KEY = 100;
+const ROW = 21, HEADER = 26, KEY = 100;
 type Point = { x: number; y: number };
 type Drag = { point: Point; selected: Set<string>; anchor?: Note; mode: Gesture; items: Entry[] };
 
@@ -10,6 +10,7 @@ type Props = {
   score: Score; map: TimeMap; focus: string; tick: number; end: number; zoom: number;
   draw: boolean; readonly: boolean; step: number;
   ids: Set<string>; select: (ids: Set<string>) => void; seek: (seconds: number) => void;
+  onTimelineWidth: (width: number) => void;
   add: (tick: number, pitch: number) => void; edit: (changes: Map<string, Change>) => void;
 };
 
@@ -19,16 +20,23 @@ function marks(map: TimeMap, from: number, to: number, scale: number, step: numb
     const limit = Math.min(map.meters[index + 1]?.tick ?? Infinity, to);
     if (limit <= from || m.tick >= to) continue;
     const first = Math.max(0, Math.floor((from - m.tick) / m.unit));
-    const stride = m.unit * scale >= 14 ? 1 : m.beats * Math.max(1, Math.ceil(34 / (m.beats * m.unit * scale)));
+    const beatWidth = m.unit * scale;
+    const barWidth = beatWidth * m.beats;
+    const barSpacing = (pixels: number) => 2 ** Math.max(0, Math.ceil(Math.log2(pixels / barWidth)));
+    const labelBars = barSpacing(92);
+    const showBeats = beatWidth >= 52 && labelBars === 1;
+    const showTime = !showBeats || beatWidth >= 76;
+    const stride = beatWidth >= 14 ? 1 : m.beats * barSpacing(14);
     for (let i = first - first % stride; m.tick + i * m.unit < limit; i += stride) {
       const tick = m.tick + i * m.unit;
       const bar = i % m.beats === 0;
       const left = KEY + tick * scale;
       lines.push(<i key={tick} className={bar ? "mrBar" : "mrBeat"} style={{left}} />);
-      const number = m.bar + Math.floor(i / m.beats);
-      if (bar || m.unit * scale > 52) labels.push(<span key={tick} style={{left}}>
+      const barIndex = Math.floor(i / m.beats);
+      const number = m.bar + barIndex;
+      if (bar ? barIndex % labelBars === 0 : showBeats) labels.push(<span key={tick} style={{left}}>
         {bar ? number : `${number}.${i % m.beats + 1}`}
-        {bar && m.unit * m.beats * scale >= 72 && <small>{clockText(map.seconds(tick))}</small>}
+        {bar && showTime && <small>{clockText(map.seconds(tick))}</small>}
       </span>);
     }
     if (step && step * scale >= 5) {
@@ -58,17 +66,20 @@ export function PianoRoll(p: Props) {
   }, [tracks, onlyDrums]);
   const rowIndex = useMemo(() => new Map(rows.map((n,i) => [n, i])), [rows]);
   const from = Math.max(0, (view.left - 150) / scale);
-  const to = (view.left + view.width + 100) / scale;
+  const to = Math.min(p.end + score.ppq * 4, (view.left + view.width + 100) / scale);
   const {labels, lines} = useMemo(() => marks(map, from, to, scale, step), [map, from, to, scale, step]);
   function measure() {
     const el = scroll.current!;
     setView({left: el.scrollLeft, top: el.scrollTop, width: el.clientWidth, height: el.clientHeight});
   }
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      measure();
+      p.onTimelineWidth(Math.max(1, scroll.current!.clientWidth - KEY));
+    });
     observer.observe(scroll.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [p.onTimelineWidth]);
   useLayoutEffect(() => {
     const el = scroll.current!;
     const near = tracks.flatMap(t => t.notes.filter(n => endOf(n) >= tick).slice(0, 24));
@@ -168,7 +179,7 @@ export function PianoRoll(p: Props) {
   }), [tracks, score, preview, from, to, view.top, view.height, rowIndex, ids, map, scale]);
 
   return <div className="mrWindow" ref={scroll} onScroll={measure}>
-    <div tabIndex={-1} className={"mrCanvas" + (p.draw ? " pen" : "")} style={{width: KEY + p.end*scale + zoom*4, height: HEADER + rows.length*ROW}}
+    <div tabIndex={-1} className={"mrCanvas" + (p.draw ? " pen" : "")} style={{"--mr-header-height": HEADER + "px", width: KEY + p.end*scale + zoom*4, height: HEADER + rows.length*ROW} as CSSProperties}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => finish(false)} onPointerCancel={() => finish(true)}
       onDoubleClick={e => {
         if (!p.draw && !(e.target as HTMLElement).closest("[data-note],.mrHeader,.mrKey")) create(e);

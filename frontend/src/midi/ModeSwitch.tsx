@@ -8,9 +8,10 @@ export function ModeSwitch({analysis, position, pause, seek}: {
   analysis: Analysis | null; position: number; pause: () => void; seek: (seconds: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [midiVolume, setMidiVolume] = useState(1);
   return <>
     <Modes midi={false} toggle={() => {pause(); setOpen(true);}} />
-    {open && <MidiEditor analysis={analysis} position={position} exit={seconds => {
+    {open && <MidiEditor volume={{value: midiVolume, onChange: setMidiVolume}} analysis={analysis} position={position} exit={seconds => {
       if (seconds !== undefined) seek(seconds);
       setOpen(false);
     }}/>}

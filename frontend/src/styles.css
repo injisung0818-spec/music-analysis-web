@@ -1010,3 +1010,160 @@
   overflow-wrap: anywhere;
   line-height: 1.45;
 }
+
+/* Focus workspace */
+:root {
+  --color-canvas: #141619;
+  --color-panel: #1d2024;
+  --color-track-surface: #141619;
+  --color-raised: #25292e;
+  --color-selected: #293847;
+  --color-primary: #ededed;
+  --color-muted: #b5b6b9;
+  --color-secondary: #929398;
+  --color-wave-accent: #83b6d5;
+}
+body { min-width: 360px; }
+.appShell { grid-template-rows: 72px minmax(0, 1fr); background: #141619; }
+.focusHeader {
+  display: flex; align-items: center; gap: 16px; padding: 0 24px;
+  background: #1d2024; color: #ededed; min-width: 0; position: relative; z-index: 10;
+}
+.focusTransport, .focusMetrics, .focusHeaderActions,
+.focusZoom, .focusLibraryHeader { display: flex; align-items: center; gap: 12px; }
+.focusClock { background: #141619; border-radius: 9px; padding: 8px 20px; font-size: 22px; font-variant-numeric: tabular-nums; }
+.focusHeader button, .focusLibraryHeader button, .focusZoom button, .focusSettings, .focusOptions button {
+  border: 0; border-radius: 7px; background: #303134; color: #ededed; cursor: pointer; padding: 8px 12px;
+}
+.focusHeader button:disabled { opacity: .55; cursor: default; }
+.focusTransport { flex: none; gap: 8px; }
+.focusTransport button {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; padding: 0;
+}
+.focusTransport svg { width: 18px; height: 18px; }
+.focusTransport button:not(:disabled):hover { background: #434952; }
+.focusTransport .focusPlay { width: 44px; border-radius: 18px; background: #005bac; color: white; }
+.focusTransport .focusPlay:not(:disabled):hover { background: #0872c5; }
+.focusTransport button:focus-visible { outline: 2px solid #82c6ff; outline-offset: 2px; }
+.focusMetrics .metric { border: 0; padding: 0; min-width: 80px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.focusMetrics .metric strong { font-size: 18px; font-weight: 600; color: #ededed; }
+.focusMetrics .metric small { font-size: 11px; font-weight: 400; color: #929398; }
+.focusHeaderActions { margin-left: auto; }
+.masterVolume { display: inline-flex; flex: none; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; }
+.masterVolume input { width: clamp(60px, 7vw, 110px); accent-color: #78dced; }
+.masterVolumeValue { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.studio, .studio.libraryCollapsed {
+  grid-template-columns: minmax(0, 1fr) 264px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: #141619;
+}
+.studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr); }
+.studio > div.col-start-2, .studio > div.col-start-3 { display: none; }
+.studio .library {
+  grid-column: 2; grid-row: 1 / 3; background: #1d2024; border: 0;
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+}
+.focusLibraryHeader { justify-content: space-between; color: #b5b6b9; font-size: 17px; margin-bottom: 4px; }
+.focusLibraryHeader button { padding: 7px 11px; }
+.studio .songRow, .studio .libraryFolder {
+  height: 60px; padding: 0 10px; grid-template-columns: 38px minmax(0, 1fr) 22px;
+  gap: 8px; border: 0; background: transparent; border-radius: 9px;
+}
+.studio .songRow.active { background: #293847; }
+.tinyWave { display: grid; place-items: center; background: #35373a; border-radius: 7px; height: 36px; }
+.songRow.active .tinyWave { background: #005bac; color: white; }
+.focusAnalysis { margin: 0 0 4px; background: #25292e; border-radius: 12px; padding: 16px; display: grid; gap: 14px; }
+.libraryGroup .focusAnalysis { margin: 5px 0 8px 10px; }
+.focusAnalysis > strong { font-weight: 500; }
+.focusAnalysis > div { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #a4aab2; }
+.focusAnalysis b { font-size: 14px; color: #ededed; font-weight: 600; }
+.focusSettings { margin-top: auto; text-align: left; background: transparent; color: #aaa; padding-left: 0; }
+.focusOptions { display: grid; gap: 8px; font-size: 13px; }
+.studio .arranger, .studio.libraryCollapsed .arranger {
+  --stem-height: 64px;
+  --stem-gap: 8px;
+  grid-column: 1; grid-row: 1; padding: 24px 28px 0;
+  grid-template-columns: minmax(200px, 284px) minmax(0, 1fr);
+  grid-template-rows: 84px 88px minmax(0, 1fr);
+  column-gap: 12px; border: 0; background: #141619;
+}
+.focusSongHeader { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: flex-start; justify-content: space-between; }
+.focusSongHeader h1 { margin: 0 0 5px; font-size: 30px; font-weight: 600; line-height: 1.2; }
+.focusSongHeader p { margin: 0; color: #929398; font-size: 13px; }
+.focusZoom { color: #a2a3a7; font-size: 14px; }
+.focusZoom button { background: transparent; padding: 3px 7px; }
+.focusChordLabel { grid-column: 1; grid-row: 2; align-self: end; padding: 0 12px 14px; font-size: 14px; color: #b4b5b9; }
+.focusRuler { grid-column: 2; grid-row: 2; overflow: hidden; min-width: 0; }
+.focusRuler .ruler, .focusRuler .chordTimeline { width: var(--timeline-width); }
+.focusRuler .ruler { height: 36px; background: transparent; border: 0; }
+.rulerTicks { position: absolute; inset: 0; height: auto; display: flex; justify-content: space-between; align-items: flex-start; color: #929398; font-size: 12px; }
+.focusRuler .chordTimeline { height: 44px; background: transparent; border: 0; }
+.focusRuler .chordTimeline span { top: 0; bottom: 0; background: #252b31; color: #ededed; border: 0; border-radius: 6px; line-height: 44px; font-weight: 400; }
+.focusRuler .chordTimeline span[style] { border-right: 4px solid #141619; }
+.studio .trackControlsScroller { grid-column: 1; grid-row: 3; direction: ltr; border: 0; scrollbar-width: none; }
+.studio .trackControlsScroller > div { padding-bottom: var(--wave-scrollbar-height); }
+.studio .lanesScroller { grid-column: 2; grid-row: 3; background: transparent; scrollbar-width: thin; }
+.studio .trackControls {
+  height: var(--stem-height); margin-bottom: var(--stem-gap); padding: 8px 10px; border: 0; border-radius: 9px;
+  background: #22262a; grid-template-columns: 34px minmax(55px, 1fr) minmax(40px, .8fr) 28px; gap: 8px;
+}
+.trackControls > div:first-child { width: 34px; height: 34px; background: #303134; border-radius: 6px; overflow: hidden; }
+.trackControls > div:first-child img { width: 24px; height: 24px; }
+.trackMeta { gap: 3px; }
+.trackMeta strong { font-size: 14px; }
+.trackButtons { width: 56px; grid-template-columns: 28px 28px; }
+.trackButtons button { height: 20px; font-size: 11px; }
+.trackControls input[type="range"] { accent-color: #aeb2b5; min-width: 0; }
+.panControl { width: 28px; height: 32px; background: #303134; border-radius: 6px; }
+.panKnob { transform: scale(.25); transform-origin: center; }
+.studio .regionLane { height: calc(var(--stem-height) + var(--stem-gap)); padding: 0 0 var(--stem-gap); border: 0; background: transparent; }
+.studio .region { background: #263b4a; border-radius: 9px; }
+.studio .waveSvg path { fill: #83b6d5; }
+.studio .waveSvg line { stroke: #83b6d5; }
+.regionWave.empty small { color: #b5b6b9; padding-left: 12px; }
+.studio .editorPanel {
+  grid-column: 1; grid-row: 2; display: block; margin: 0 28px 18px;
+  background: #22262a; border: 0; border-radius: 9px; max-height: 210px;
+}
+.editorPanel .editorTitle { background: transparent; min-height: 34px; padding: 8px 12px; }
+.editorPanel .editorDetails { display: flex; padding: 10px 12px; gap: 24px; }
+.editorDetails span { color: #929398; }
+.editorDetails strong { color: #ededed; }
+@media (max-width: 900px) {
+  .focusHeader { gap: 8px; padding: 0 12px; }
+  .focusMetrics { gap: 6px; }
+  .focusMetrics .metric { min-width: 50px; }
+  .studio, .studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr) 210px; }
+  .studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr); }
+  .studio .arranger, .studio.libraryCollapsed .arranger { padding: 16px 14px 0; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); gap: 0 8px; }
+  .focusClock { padding: 8px; font-size: 16px; }
+}
+@media (max-width: 650px) {
+  .studio, .studio.libraryCollapsed { grid-template-columns: minmax(0, 1fr); }
+  .studio .library { position: absolute; right: 0; top: 72px; bottom: 0; width: 210px; z-index: 8; box-shadow: -8px 0 20px #0005; }
+  .focusMetrics .metric:nth-child(n+2), .focusHeaderActions button:nth-of-type(2) { display: none; }
+}
+.focusRuler .chordTimeline .activeChord { background: #005bac; }
+.studio .regionLane.selectedStem .region { background: #005bac; }
+.studio .regionLane.selectedStem .waveSvg path { fill: #d4ecfb; }
+.studio .regionLane.selectedStem .waveSvg line { stroke: #d4ecfb; }
+.studio .trackControls.selectedStem { background: #263b4a; }
+.studio .trackControls.selectedStem > div:first-child { background: #005bac; }
+@media (min-width: 901px) and (max-width: 1250px) {
+  .studio:not(.libraryCollapsed) { grid-template-columns: minmax(0, 1fr) 22vw; }
+  .studio .arranger, .studio.libraryCollapsed .arranger {
+    grid-template-columns: minmax(170px, 20vw) minmax(0, 1fr);
+  }
+}
+.focusRuler .chordTimeline span { overflow: hidden; text-overflow: ellipsis; padding: 0 5px; }
+.studio .editorPanel { max-height: 180px; padding: 0 12px; }
+.panControl .panKnob { width: 26px; height: 26px; transform: none; }
+.panControl .panKnob::before { width: 23px; height: 23px; left: 1px; top: 1px; background: #555b61; }
+.panControl .panKnob::after { width: 17px; height: 17px; left: 4px; top: 4px; background: #303134; }
+.panControl .panKnob i { top: 4px; height: 9px; width: 2px; background: #aeb2b5; transform-origin: 50% 9px; }
+.panControl .panKnob small, .panControl .panKnob b { display: none; }
+
+.focusSongDetails { min-width: 0; display: grid; gap: 3px; }
+.focusSongDetails strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.focusSongDetails small { color: #9eaebd; font-size: 12px; }

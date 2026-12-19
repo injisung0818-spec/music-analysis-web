@@ -1,5 +1,6 @@
 import { useEffect, useState, type MutableRefObject } from "react";
 import { Paperclip, Pause, Play, Square } from "lucide-react";
+import { MasterVolume, type MasterVolumeProps } from "../MasterVolume";
 import { exportMixUrl } from "../api";
 import { clockText, type TimeMap } from "./model";
 import { FileInput } from "./Controls";
@@ -7,6 +8,7 @@ import { type Mix, type Player } from "./synth";
 import { loadAudio, saveAudio, type Project } from "./storage";
 
 type Props = {
+  volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
   toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
   report: (text: string) => void; onReference: (seconds: number) => void;
@@ -60,6 +62,7 @@ export function Transport(p: Props) {
     <strong>{clockText(position)}</strong>
     <input type="range" min={0} max={p.duration} step=".001" value={position} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
     <span>{clockText(p.duration)}</span>
+    <MasterVolume {...p.volume}/>
     <b>{Number((6e7 / map.tempo(tick).us).toFixed(1))} BPM</b>
     <b>{meter.beats}/{meter.denominator}</b>
     <div className="msGroup">

@@ -42,7 +42,7 @@ MUSIC_ENABLE_DEMUCS=1 ./start.command
 ```
 
 1. Open `http://localhost:8282`, upload a short MP3 or WAV, and choose **Standard** quality.
-2. When the six stem waveforms and chord timeline appear, solo a part and seek along the timeline.
+2. When the six stem waveforms and chord timeline appear, solo a part and seek along the timeline. Song analysis appears below the selected song in the library.
 3. Use the export panel to download WAV, MP3 or MIDI per part, the combined MIDI, or the complete ZIP. Expand the remaining options for mixes and audio-only archives.
 
 The default Render deployment provides tempo, key, and chord analysis with Demucs disabled. See [Deployment](#deployment).
@@ -103,8 +103,10 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 Run `npm --prefix frontend ci` from the repository root to refresh frontend dependencies. Editing and Web Audio synthesis run in the browser without an additional model or service.
 
+**전체 볼륨** is set separately in each mode. Audio mode controls the stems and metronome, while MIDI mode controls synthesized MIDI and reference audio. Each level is retained when you switch modes.
+
 1. Pick a transcribed song in **음원 모드** (audio) and switch to **MIDI 모드**. This opens the original-timing ensemble. **가져오기** imports a Standard MIDI File even without a song. Use a Type 0 or 1 file with PPQ timing up to 8 MB. You can also import the beat-aligned download.
-2. Select **전체 합주** for the ensemble or click a track name. Channel 10 uses named drum rows. Click the bar, beat and time ruler to seek. Space toggles playback. M mutes a track. S solos it and takes precedence over track selection.
+2. The upper timeline previews the MIDI notes on each instrument track. Click a track name or its colored lane to show that track in the lower piano roll. Select **전체 합주** to show all tracks again. Click the upper time ruler to move the playhead. Drag the divider between the tracks and the piano roll up or down to resize them. When the divider has focus, use the Up and Down arrow keys. Channel 10 uses named drum rows. Click the bar, beat and time ruler to seek. Space toggles playback when the piano roll has keyboard focus. Track selection changes which notes appear in the piano roll. With no solo enabled, playback includes all unmuted tracks. M mutes a track and S solos it. Use the piano roll’s zoom-out button to see more of the timeline. **곡 전체 보기** fits the entire song to the available width.
 3. Drag a note to change pitch or onset and drag either edge to resize. Double-click empty space or use the pencil to insert notes. In ensemble view, select the destination next to the pencil. The magnet switches between free placement and quarter through thirty-second grids including triplets. Changing the grid leaves existing notes in place.
 4. Shift-click or drag a rectangle to select multiple notes. Enter exact pitch, start and length in ticks or set velocity for the whole selection below the roll. Use Ctrl/Cmd+A, C or V to select all, copy or paste at the playhead, Delete to remove, Ctrl/Cmd+Z to undo and Shift+Ctrl/Cmd+Z to redo.
 5. Analysis and imported originals are read-only. In **내 편집본** (my edit), use **저장** or Ctrl/Cmd+S and reopen the song or select a saved project from the menu. Download the current version using a track's download icon or **전체 MIDI** for all tracks. The server analysis and results ZIP stay unchanged.
