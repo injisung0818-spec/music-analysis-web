@@ -115,13 +115,13 @@ export default function App() {
   const [job, setJob] = useState<JobResponse | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [tracks, setTracks] = useState(INITIAL_TRACKS);
+  const [selectedStem, setSelectedStem] = useState<StemName>("bass");
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [volumeOpen, setVolumeOpen] = useState(false);
   const [songInfoOpen, setSongInfoOpen] = useState(false);
   const [modalView, setModalView] = useState<ModalView>(null);
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
@@ -195,14 +195,23 @@ export default function App() {
   const activeSongTitle = songs.find((song) => song.id === activeSongId)?.title ?? analysis?.original_filename ?? "노래 이름";
   const modalOpen = modalView !== null;
   const displayDuration = duration || 120;
-  const timelinePixelsPerSecond = analysis ? 16 : 22;
-  const timelineWidth = Math.max(1500, Math.min(6200, Math.round(displayDuration * timelinePixelsPerSecond)));
+  const [zoom, setZoom] = useState(1);
+  const [laneWidth, setLaneWidth] = useState(800);
+  const timelineWidth = Math.max(1, Math.round(laneWidth * zoom));
   const currentChord = useMemo(() => getCurrentChord(analysis, currentTime), [analysis, currentTime]);
   const rootStyle = {
     "--library-width": `${libraryWidth}px`,
     "--controls-width": `${trackControlsWidth}px`,
     "--editor-height": `${editorHeight}px`
   } as CSSProperties;
+
+  useEffect(() => {
+    const lane = lanesScrollRef.current;
+    if (!lane) return;
+    const observer = new ResizeObserver(() => setLaneWidth(lane.clientWidth));
+    observer.observe(lane);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     currentTimeRef.current = currentTime;
@@ -764,95 +773,28 @@ export default function App() {
 
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
-      <header className="topBar relative z-60 flex min-w-0 items-center gap-(--gap) overflow-visible">
-        <div className="toolbarGroup appTools">
-          <button className="toolButton" data-tooltip="노래 목록 접고 열기" aria-label="노래 목록 접고 열기" onClick={() => setLibraryOpen((open) => !open)}><Icon name="list" /></button>
-          <button className={`toolButton ${settingsOpen ? "active" : ""}`} data-tooltip="설정" aria-label="설정" onClick={() => setSettingsOpen((open) => !open)}><Icon name="gear" /></button>
-          <button className={`toolButton ${profileOpen ? "active" : ""}`} data-tooltip="마이페이지" aria-label="마이페이지" onClick={() => setProfileOpen((open) => !open)}><Icon name="profile" /></button>
-        </div>
-
+      <header className="focusHeader">
+        <div className="focusBrand"><strong>Stem</strong></div>
         <ModeSwitch analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
-
-        <div className="toolbarSpacer narrow" aria-hidden="true" />
-
-        <div className="toolbarGroup transportCluster">
-          <button className="toolButton" data-tooltip="이전곡" aria-label="이전곡" onClick={() => seek(0)}><Icon name="rewind" /></button>
-          <button className="toolButton" data-tooltip="다음곡" aria-label="다음곡" onClick={() => seek(duration || 30)}><Icon name="forward" /></button>
-          <button className="toolButton" data-tooltip="멈춤" aria-label="멈춤" onClick={stopPlayback}><Icon name="stop" /></button>
-          <button className="toolButton playButton" data-tooltip="재생" aria-label="재생" onClick={togglePlayback} disabled={!canPlayStems}>
-            <Icon name={isPlaying ? "pause" : "play"} />
-          </button>
-          <div className="volumeControl">
-            <button className={`toolButton ${volumeOpen ? "active" : ""}`} data-tooltip="소리 크기" aria-label="소리 크기" aria-expanded={volumeOpen} onClick={() => setVolumeOpen((open) => !open)}><Icon name="speaker" /></button>
-            {volumeOpen && (
-              <div className="popover volumePopover">
-                <strong>소리 크기</strong>
-                <input
-                  aria-label="전체 볼륨"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  value={globalVolume}
-                  onChange={(event) => setGlobalVolume(Number(event.target.value))}
-                />
-                <span>{Math.round(globalVolume * 100)}%</span>
-              </div>
-            )}
-          </div>
+        <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
+        <div className="focusTransport">
+          <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>▮◀</button>
+          <button className="focusPlay" aria-label={isPlaying ? "일시정지" : "재생"} onClick={togglePlayback} disabled={!canPlayStems}>{isPlaying ? "Ⅱ" : "▶"}</button>
+          <button aria-label="끝으로" title="끝으로" onClick={() => seek(duration)}>▶▮</button>
         </div>
-
-        <div className="lcd" role="button" tabIndex={0} onClick={() => setSongInfoOpen((open) => !open)}>
-          <span className="songName">{activeSongTitle}</span>
-          <Metric value={analysisSkipped ? "--" : String(bar).padStart(3, "0")} label="BAR" />
-          <Metric value={analysisSkipped ? "--" : String(beat)} label="BEAT" />
-          <Metric value={analysisSkipped ? "--" : String(div)} label="DIV" />
-          <Metric value={analysisSkipped ? "--" : String(tick).padStart(3, "0")} label="TICK" />
-          <Metric value={bpmLabel} label="TEMPO" />
-          <Metric value={transportKey.replace(" 장조", "").replace(" 단조", "m")} label="KEY" />
-          <Metric value={meterLabel} label="TIME" />
+        <div className="focusMetrics">
+          <Metric value={bpmLabel === "--" ? "--" : bpmLabel + " BPM"} label="Tempo" />
+          <Metric value={transportKey} label="Key" />
+          <Metric value={meterLabel} label="Time" />
         </div>
-
-        <div className="ml-auto inline-flex flex-none items-center gap-(--gap)">
-          <div className="toolbarGroup analysisTools">
-            <button
-              className={`toolButton ${metronomeOn && !analysisSkipped ? "active" : ""}`}
-              disabled={analysisSkipped}
-              data-tooltip="메트로놈"
-              aria-label="메트로놈"
-              onClick={() => {
-                const next = !metronomeOn;
-                setMetronomeOn(next);
-                if (next) {
-                  void ensureAudioContext()?.resume();
-                  metronomeBeatRef.current = -1;
-                }
-              }}
-            ><Icon name="metronome" /></button>
-            <button className={`toolButton ${chordsVisible ? "active" : ""}`} data-tooltip="코드 보기" aria-label="코드 보기" onClick={() => setChordsVisible((visible) => !visible)}><Icon name="notes" /></button>
-          </div>
-          <div className="toolbarGroup lyricTools">
-            <button className={`toolButton ${lyricsVisible ? "active" : ""}`} data-tooltip="가사" aria-label="가사" onClick={() => setLyricsVisible((visible) => !visible)}><Icon name="lyrics" /></button>
-            <button className={`toolButton ${repeatOn ? "active" : ""}`} data-tooltip="연속 재생" aria-label="연속 재생" onClick={() => setRepeatOn((on) => !on)}><Icon name="repeat" /></button>
-          </div>
-          <div className="toolbarSpacer wide" aria-hidden="true" />
-          <div className="toolbarGroup outputTools">
-            <button className="toolButton" data-tooltip="더보기" aria-label="더보기"><Icon name="more" /></button>
-            <button className="toolButton exportButton" data-tooltip="내보내기" aria-label="내보내기" onClick={openExportModal} disabled={!canPlayStems}><Icon name="upload" /></button>
-            <button className="toolButton" data-tooltip="추가" aria-label="추가" onClick={() => setModalView("add")}><Icon name="plus" /></button>
-          </div>
+        <div className="focusHeaderActions">
+          <button onClick={() => setLibraryOpen((open) => !open)} title="라이브러리 표시 전환">목록</button>
+          <button onClick={stopPlayback} disabled={!isPlaying}>정지</button>
+          <button onClick={openExportModal} disabled={!canPlayStems}>Export ↗</button>
         </div>
-
-        <TopPopovers
-          settingsOpen={settingsOpen}
-          profileOpen={profileOpen}
-          songInfoOpen={songInfoOpen}
-          metronomeOn={metronomeOn && !analysisSkipped}
-          repeatOn={repeatOn}
-          songTitle={activeSongTitle}
-          analysis={analysis}
-          job={job}
-        />
+        <TopPopovers settingsOpen={settingsOpen} profileOpen={profileOpen}
+          songInfoOpen={songInfoOpen} metronomeOn={metronomeOn && !analysisSkipped}
+          repeatOn={repeatOn} songTitle={activeSongTitle} analysis={analysis} job={job} />
       </header>
 
       <section
@@ -885,6 +827,7 @@ export default function App() {
             moveSongToFolder(songId, null);
           }}
         >
+          <div className="focusLibraryHeader"><span>라이브러리</span><button aria-label="음악 추가" onClick={() => setModalView("add")}>+</button></div>
           {folders.map((folder) => (
             <div
               className="libraryGroup"
@@ -919,6 +862,7 @@ export default function App() {
                   key={song.id}
                   id={song.id}
                   label={song.title}
+                  subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
                   pinned={song.pinned}
                   loading={song.restoring}
                   nested
@@ -943,6 +887,7 @@ export default function App() {
               key={song.id}
               id={song.id}
               label={song.title}
+              subtitle={song.analysis ? `${formatTime(song.analysis.duration).split(".")[0]} · 분석 완료` : statusLabel(song.job?.status ?? "ready")}
               pinned={song.pinned}
               loading={song.restoring}
               active={activeSongId === song.id}
@@ -962,14 +907,42 @@ export default function App() {
           {!folders.length && !songs.length && (
             <div className="mx-[14px] my-[18px] rounded-ui bg-raised p-[14px] text-ui leading-[1.45] text-[#bcbcbc] [border:1px_dashed_#606060]">오른쪽 + 버튼으로 폴더나 노래를 추가하세요</div>
           )}
+          <div className="focusAnalysis">
+            <strong>곡 분석</strong>
+            {[["Tempo", bpmLabel === "--" ? "--" : bpmLabel + " BPM"], ["Key", transportKey], ["Time signature", meterLabel], ["Current chord", currentChord]].map(([label, value]) =>
+              <div key={label}><span>{label}</span><b>{value}</b></div>
+            )}
+          </div>
+          <button className="focusSettings" onClick={() => setSettingsOpen((open) => !open)}>⚙　설정</button>
+          {settingsOpen && <div className="focusOptions">
+            <button onClick={() => setProfileOpen((open) => !open)}>마이페이지</button>
+            <button onClick={() => setSongInfoOpen((open) => !open)}>곡 정보</button>
+            <button onClick={() => setChordsVisible((v) => !v)}>코드 {chordsVisible ? "숨기기" : "보기"}</button>
+            <button onClick={() => setRepeatOn((v) => !v)}>반복 {repeatOn ? "끄기" : "켜기"}</button>
+            <button onClick={() => setLyricsVisible((v) => !v)}>가사 {lyricsVisible ? "숨기기" : "보기"}</button>
+            <button disabled={analysisSkipped} onClick={() => {
+              setMetronomeOn((v) => !v);
+              void ensureAudioContext()?.resume();
+              metronomeBeatRef.current = -1;
+            }}>메트로놈 {metronomeOn ? "끄기" : "켜기"}</button>
+            <label>전체 볼륨 <input type="range" min="0" max="1" step=".01" value={globalVolume} onChange={(e) => setGlobalVolume(Number(e.target.value))} /></label>
+          </div>}
         </aside>}
         {libraryOpen && <div className="col-start-2 row-[1/4] cursor-col-resize bg-track-surface [border-left:1px_solid_#111] [border-right:1px_solid_#3d3d3d]" onMouseDown={(event) => beginResize("library", event)} />}
 
         <section className="arranger" style={{ "--timeline-width": `${timelineWidth}px` } as CSSProperties}>
-          <div className="col-start-1 row-start-1 border-2 border-solid border-track-edge border-l-0 bg-[#4a4a4a]" />
-          <div className="col-start-2 row-[1/3] z-5 cursor-col-resize bg-[#1d1d1d] [border-left:1px_solid_#101010] [border-right:1px_solid_#363636]" onMouseDown={(event) => beginResize("tracks", event)} />
-          <div className="col-start-3 row-start-1 min-w-0 overflow-hidden [border-right:2px_solid_var(--color-track-edge)]" ref={rulerScrollRef}>
+          <div className="focusSongHeader">
+            <div><h1>{activeSongTitle}</h1><p>{analysis ? `${stems.length}개 스템 · ${formatTime(duration)}` : "음악을 추가해 분석을 시작하세요"}</p></div>
+            <div className="focusZoom">
+              <button aria-label="축소" onClick={() => setZoom((v) => Math.max(1, v / 1.25))}>−</button>
+              <span>{Math.round(zoom * 100)}%</span>
+              <button aria-label="확대" onClick={() => setZoom((v) => Math.min(8, v * 1.25))}>＋</button>
+            </div>
+          </div>
+          <div className="focusChordLabel">{chordsVisible && "코드 진행"}</div>
+          <div className="focusRuler" ref={rulerScrollRef}>
             <Ruler currentTime={currentTime} duration={displayDuration} onSeek={seek} />
+            {chordsVisible && <ChordTimeline analysis={analysis} currentTime={currentTime} onSeek={seek} width={timelineWidth} />}
           </div>
           <div className="trackControlsScroller" ref={controlsScrollRef} onScroll={() => syncVerticalScroll("controls")}>
             <div className="min-w-0 [direction:ltr]">
@@ -979,6 +952,8 @@ export default function App() {
                   name={stem.name}
                   color={stem.color}
                   state={tracks[stem.name]}
+                  selected={selectedStem === stem.name}
+                  onSelect={() => setSelectedStem(stem.name)}
                   onUpdate={updateTrack}
                 />
               ))}
@@ -994,7 +969,8 @@ export default function App() {
                   emptyLabel={emptyStemLabel(separationStatus)}
                   duration={displayDuration}
                   currentTime={currentTime}
-                  onSeek={seek}
+                  selected={selectedStem === stem.name}
+                  onSeek={(time) => { setSelectedStem(stem.name); seek(time); }}
                 />
               ))}
             </div>
@@ -1015,22 +991,11 @@ export default function App() {
         <div className="col-start-3 row-start-2 cursor-row-resize bg-[#1a1a1a] [border-top:1px_solid_#101010] [border-bottom:1px_solid_#333]" onMouseDown={(event) => beginResize("editor", event)} />
 
         <section className="editorPanel">
-          <div className="editorTitle flex items-center gap-[16px] bg-[#212121] px-[18px] [border-bottom:1px_solid_var(--color-raised)]">
-            <strong>{lyricsVisible ? "가사" : "분석"}</strong>
-            <span>{analysis ? `${formatTime(analysis.duration)} · ${analysisSkipped ? "스템 분리만" : `${analysis.chords.length}개 코드 · ${analysis.beats.length}개 비트`}` : "분석 결과 대기 중"}</span>
-            {canPlayStems && <button className="resultAction ml-auto" onClick={openExportModal}>오디오 · MIDI 다운로드</button>}
-          </div>
-          {chordsVisible && <ChordTimeline analysis={analysis} currentTime={currentTime} onSeek={seek} />}
           {lyricsVisible && <LyricsPanel title={activeSongTitle} />}
-          <div className="editorDetails flex flex-wrap items-center gap-[28px] px-[18px] py-[16px] text-secondary">
-            <span>BPM <strong>{bpmLabel}</strong></span>
-            <span>KEY <strong>{transportKey}</strong></span>
-            <span>TIME <strong>{meterLabel}</strong></span>
-            <span>MIDI <strong>{analysis ? analysis.stems.filter((stem) => stem.midi_url).length : 0}</strong></span>
-            <span>METRO <strong>{metronomeOn && !analysisSkipped ? "ON" : "OFF"}</strong></span>
-            <span>LOOP <strong>{repeatOn ? "ON" : "OFF"}</strong></span>
-            <span>CHORD <strong>{currentChord}</strong></span>
-            {(error || job?.error) && <em>{normalizeErrorMessage(error ?? job?.error)}</em>}
+          <div className="focusSummary">
+            {[["현재 코드", currentChord], ["조성", transportKey], ["템포", bpmLabel === "--" ? "--" : bpmLabel + " BPM"], ["박자", meterLabel]].map(([label, value]) =>
+              <div key={label}><span>{label}</span><strong>{value}</strong></div>
+            )}
           </div>
           {separationStatus && separationStatus !== "unverified" && (
             <div className={`separationNotice ${separationStatus === "failed" ? "failed" : ""}`} role="status">
@@ -1227,6 +1192,7 @@ function LibraryRow({
 function SongRow({
   id,
   label,
+  subtitle,
   pinned = false,
   loading = false,
   active = false,
@@ -1242,6 +1208,7 @@ function SongRow({
 }: {
   id: string;
   label: string;
+  subtitle?: string;
   pinned?: boolean;
   loading?: boolean;
   active?: boolean;
@@ -1288,7 +1255,9 @@ function SongRow({
           }}
         />
       ) : (
-        <strong>{loading ? "불러오는중" : `${pinned ? "● " : ""}${label}`}</strong>
+        <div className="focusSongDetails"><strong>{loading ? "불러오는중" : `${pinned ? "● " : ""}${label}`}</strong>
+          {subtitle && <small>{subtitle}</small>}
+        </div>
       )}
       <button
         aria-label="노래 메뉴"
@@ -1314,15 +1283,19 @@ function TrackControlsRow({
   name,
   color,
   state,
+  selected,
+  onSelect,
   onUpdate
 }: {
   name: StemName;
   color: string;
   state: TrackState;
+  selected: boolean;
+  onSelect: () => void;
   onUpdate: (name: StemName, patch: Partial<TrackState>) => void;
 }) {
   return (
-    <div className="trackControls" style={{ "--accent": color } as CSSProperties}>
+    <div className={`trackControls ${selected ? "selectedStem" : ""}`} onClick={onSelect} style={{ "--accent": color } as CSSProperties}>
       <div className="relative grid size-[clamp(56px,2.8125vw,72px)] place-items-center">
         <img className="h-full w-full object-contain [filter:drop-shadow(0_1px_0_rgba(0,0,0,0.22))]" src={STEM_ICONS[name]} alt="" aria-hidden="true" />
       </div>

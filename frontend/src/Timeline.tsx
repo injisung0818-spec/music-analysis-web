@@ -18,7 +18,11 @@ export function Ruler({ currentTime, duration, onSeek }: { currentTime: number; 
       onClick={(event) => seekAtClick(event, duration, onSeek)}
     >
       <div className="rulerTicks">
-        {Array.from({ length: 48 }).map((_, index) => <i key={index} />)}
+        {Array.from({ length: 6 }).map((_, index) => {
+          const seconds = duration * index / 5;
+          const label = `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${Math.floor(seconds % 60).toString().padStart(2, "0")}`;
+          return <span key={index}>{label}</span>;
+        })}
       </div>
       <b style={{ left: playheadPosition(currentTime, duration) }} />
     </div>
@@ -29,6 +33,7 @@ export function RegionLane({
   color,
   waveform,
   emptyLabel,
+  selected = false,
   duration,
   currentTime,
   onSeek
@@ -36,6 +41,7 @@ export function RegionLane({
   color: string;
   waveform: number[];
   emptyLabel: string;
+  selected?: boolean;
   duration: number;
   currentTime: number;
   onSeek: (time: number) => void;
@@ -48,7 +54,7 @@ export function RegionLane({
   }, [waveform, duration]);
   return (
     <div
-      className="regionLane"
+      className={`regionLane ${selected ? "selectedStem" : ""}`}
       style={{ "--accent": color } as CSSProperties}
       onClick={(event) => seekAtClick(event, duration, onSeek)}
     >
@@ -69,9 +75,9 @@ export function RegionLane({
   );
 }
 
-export function ChordTimeline({ analysis, currentTime, onSeek }: { analysis: Analysis | null; currentTime: number; onSeek: (time: number) => void }) {
-  const duration = analysis?.duration ?? 30;
-  const chords = analysis?.chords ?? [];
+export function ChordTimeline({ analysis, currentTime, onSeek, width = 1000 }: { analysis: Analysis | null; currentTime: number; onSeek: (time: number) => void; width?: number }) {
+  const duration = analysis?.duration || 30;
+  const chords = useMemo(() => summarizeChords(analysis?.chords ?? [], duration, width), [analysis?.chords, duration, width]);
   return (
     <div
       className="chordTimeline"
@@ -79,6 +85,7 @@ export function ChordTimeline({ analysis, currentTime, onSeek }: { analysis: Ana
     >
       {chords.map((chord, index) => (
         <span
+          className={currentTime >= chord.start && currentTime < chord.end ? "activeChord" : ""}
           title={`${chord.label} · 코드 후보 점수 ${(chord.confidence ?? 0).toFixed(2)}`}
           key={`${chord.label}-${chord.start}-${index}`}
           style={{
@@ -120,4 +127,38 @@ function buildWavePath(peaks: number[]) {
   });
   bottomPoints.reverse();
   return `M ${topPoints.join(" L ")} L ${bottomPoints.join(" L ")} Z`;
+}
+
+// Show the dominant chord in each visible-width interval. The analysis events
+// remain intact and the overview gains detail when the timeline is zoomed.
+function summarizeChords(chords: Analysis["chords"], duration: number, width: number): Analysis["chords"] {
+  if (!chords.length || duration <= 0) return [];
+  const count = Math.max(1, Math.floor(width / 90));
+  const step = duration / count;
+  const result: Analysis["chords"] = [];
+  for (let index = 0; index < count; index++) {
+    const start = index * step;
+    const end = (index + 1) * step;
+    const scores = new Map<string, { weight: number; confidence: number; length: number }>();
+    for (const chord of chords) {
+      const overlap = Math.max(0, Math.min(end, chord.end) - Math.max(start, chord.start));
+      if (!overlap) continue;
+      const score = scores.get(chord.label) ?? { weight: 0, confidence: 0, length: 0 };
+      score.weight += overlap * Math.max(.1, chord.confidence);
+      score.confidence += overlap * chord.confidence;
+      score.length += overlap;
+      scores.set(chord.label, score);
+    }
+    const winner = [...scores.entries()].sort((a, b) => b[1].weight - a[1].weight)[0];
+    if (!winner) continue;
+    const [label, score] = winner;
+    const previous = result[result.length - 1];
+    if (previous && previous.label === label && Math.abs(previous.end - start) < .001) {
+      previous.end = end;
+      previous.confidence = Math.min(previous.confidence, score.confidence / score.length);
+    } else {
+      result.push({ start, end, label, confidence: score.confidence / score.length });
+    }
+  }
+  return result;
 }
