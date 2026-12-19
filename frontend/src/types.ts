@@ -57,6 +57,11 @@ export interface Analysis {
   bpm: number;
   meter?: number;
   uncertain?: string[];
+  confidence?: { bpm: number; key: number };
+  candidates?: {
+    bpm?: { beat_mean?: number; grid_fit?: number; onset?: number };
+    key?: { KK?: string; Temperley?: string };
+  };
   midi_requested?: boolean;
   midi_version?: number;
   results_export?: boolean;

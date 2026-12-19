@@ -1,0 +1,18 @@
+.musicCorrection, .musicCorrection form {
+  display: grid;
+  gap: 8px;
+  color: #c5cbd3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.musicCorrection label { display: flex; align-items: center; justify-content: space-between; }
+.musicCorrection :is(input, select, button) {
+  border: 1px solid #525963;
+  border-radius: 6px;
+  background: #191d22;
+  color: white;
+  padding: 5px 8px;
+}
+.musicCorrection :is(input, select) { width: 70%; }
+.musicCorrection button:hover { background: #39414b; }
+.musicCorrection button[type=submit] { background: #375982; }

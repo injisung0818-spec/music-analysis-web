@@ -1,3 +1,4 @@
+import { MusicCorrection, corrected, type Correction } from "./MusicCorrection";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { ModeSwitch } from "./midi/ModeSwitch";
 import { jobKey, saveAudio } from "./midi/storage";
@@ -93,6 +94,7 @@ type LibraryFolder = {
 };
 
 type LibrarySong = {
+  correction?: Correction;
   id: string;
   jobId: string | null;
   title: string;
@@ -110,12 +112,13 @@ type LibraryMetadata = {
     title?: string;
     folderId?: string | null;
     pinned?: boolean;
+    correction?: Correction;
   }>;
 };
 
 export default function App() {
   const [job, setJob] = useState<JobResponse | null>(null);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [rawAnalysis, setAnalysis] = useState<Analysis | null>(null);
   const [tracks, setTracks] = useState(INITIAL_TRACKS);
   const [selectedStem, setSelectedStem] = useState<StemName>("bass");
   const [isPlaying, setIsPlaying] = useState(false);
@@ -169,12 +172,14 @@ export default function App() {
   const syncingScrollRef = useRef(false);
 
   const soloActive = useMemo(() => Object.values(tracks).some((track) => track.solo), [tracks]);
+  const correction = songs.find(song => song.id === activeSongId)?.correction;
+  const analysis = useMemo(() => corrected(rawAnalysis, correction), [rawAnalysis, correction]);
   const duration = analysis?.duration ?? 0;
   const bpm = analysis?.bpm || 120;
   const beatLength = 60 / bpm;
   const meter = analysis?.meter ?? 4;
   const estimate = (field: string, value: string) => value && value !== "--" && analysis?.uncertain?.includes(field) ? value + "?" : value;
-  const bpmLabel = analysis?.bpm ? estimate("bpm", String(Math.round(bpm))) : "--";
+  const bpmLabel = analysis?.bpm ? estimate("bpm", String(bpm)) : "--";
   const meterLabel = analysis?.meter && analysis.music_analysis ? estimate("meter", meter + "/4") : "--";
   const bar = Math.max(1, Math.floor(currentTime / (beatLength * meter)) + 1);
   const beat = Math.max(1, Math.floor((currentTime % (beatLength * meter)) / beatLength) + 1);
@@ -803,6 +808,12 @@ export default function App() {
         {active && analysis && (
           <section className="focusAnalysis" aria-label="곡 분석">
             <strong>곡 분석</strong>
+            {rawAnalysis && !analysisSkipped && (
+              <MusicCorrection key={rawAnalysis.job_id} raw={rawAnalysis} edit={correction}
+                save={value => setSongs(prev => prev.map(row =>
+                  row.id === song.id ? { ...row, correction: value } : row
+                ))} />
+            )}
             <div><span>Tempo</span><b>{bpmLabel === "--" ? "--" : bpmLabel + " BPM"}</b></div>
             <div><span>Key</span><b>{transportKey}</b></div>
             <div><span>Time signature</span><b>{meterLabel}</b></div>
@@ -1104,7 +1115,7 @@ function TopPopovers({
         <div className="popover infoPopover">
           <strong>{songTitle}</strong>
           <span>{analysis ? formatTime(analysis.duration) : statusLabel(job?.status ?? "ready")}
-            {analysis && analysis.music_analysis !== false && ` · ${analysis.bpm ? Math.round(analysis.bpm) : "--"} BPM · ${analysis.key || "--"} ${modeLabel(analysis.mode)}`}
+            {analysis && analysis.music_analysis !== false && ` · ${analysis.bpm ? analysis.bpm : "--"} BPM · ${analysis.key || "--"} ${modeLabel(analysis.mode)}`}
           </span>
           <small>메트로놈 {metronomeOn ? "켜짐" : "꺼짐"} · 연속 재생 {repeatOn ? "켜짐" : "꺼짐"}</small>
         </div>
@@ -1467,6 +1478,7 @@ async function restoreSong(storedJob: JobResponse, metadata: LibraryMetadata): P
     title: meta.title ?? storedJob.original_filename,
     folderId: meta.folderId ?? null,
     pinned: meta.pinned ?? false,
+    correction: meta.correction,
     restoring: false,
     job: storedJob,
     analysis: restoredAnalysis,
@@ -1507,6 +1519,7 @@ function metadataSongsToLoadingRows(metadata: LibraryMetadata): LibrarySong[] {
     title: meta.title ?? "불러오는중",
     folderId: meta.folderId ?? null,
     pinned: meta.pinned ?? false,
+    correction: meta.correction,
     restoring: true,
     job: null,
     analysis: null,
@@ -1524,7 +1537,8 @@ function writeLibraryMetadata(folders: LibraryFolder[], songs: LibrarySong[]) {
     metadata.songs[key] = {
       title: song.title,
       folderId: song.folderId,
-      pinned: song.pinned
+      pinned: song.pinned,
+      correction: song.correction
     };
   }
   window.localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(metadata));
