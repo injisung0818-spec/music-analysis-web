@@ -197,8 +197,8 @@ export default function App() {
   const modalOpen = modalView !== null;
   const displayDuration = duration || 120;
   const [zoom, setZoom] = useState(1);
-  const [laneWidth, setLaneWidth] = useState(800);
-  const timelineWidth = Math.max(1, Math.round(laneWidth * zoom));
+  const [laneViewport, setLaneViewport] = useState({ width: 800, scrollbarHeight: 0 });
+  const timelineWidth = Math.max(1, Math.round(laneViewport.width * zoom));
   const currentChord = useMemo(() => getCurrentChord(analysis, currentTime), [analysis, currentTime]);
   const rootStyle = {
     "--library-width": `${libraryWidth}px`,
@@ -209,7 +209,10 @@ export default function App() {
   useEffect(() => {
     const lane = lanesScrollRef.current;
     if (!lane) return;
-    const observer = new ResizeObserver(() => setLaneWidth(lane.clientWidth));
+    const observer = new ResizeObserver(() => setLaneViewport({
+      width: lane.clientWidth,
+      scrollbarHeight: lane.offsetHeight - lane.clientHeight
+    }));
     observer.observe(lane);
     return () => observer.disconnect();
   }, []);
@@ -918,7 +921,10 @@ export default function App() {
         </aside>}
         {libraryOpen && <div className="col-start-2 row-[1/4] cursor-col-resize bg-track-surface [border-left:1px_solid_#111] [border-right:1px_solid_#3d3d3d]" onMouseDown={(event) => beginResize("library", event)} />}
 
-        <section className="arranger" style={{ "--timeline-width": `${timelineWidth}px` } as CSSProperties}>
+        <section className="arranger" style={{
+          "--timeline-width": `${timelineWidth}px`,
+          "--wave-scrollbar-height": `${laneViewport.scrollbarHeight}px`
+        } as CSSProperties}>
           <div className="focusSongHeader">
             <div><h1>{activeSongTitle}</h1><p>{analysis ? `${stems.length}개 스템 · ${formatTime(duration)}` : "음악을 추가해 분석을 시작하세요"}</p></div>
             <div className="focusZoom">

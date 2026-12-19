@@ -1074,6 +1074,8 @@ body { min-width: 360px; }
 .focusSettings { margin-top: auto; text-align: left; background: transparent; color: #aaa; padding-left: 0; }
 .focusOptions { display: grid; gap: 8px; font-size: 13px; }
 .studio .arranger, .studio.libraryCollapsed .arranger {
+  --stem-height: 64px;
+  --stem-gap: 8px;
   grid-column: 1; grid-row: 1; padding: 24px 28px 0;
   grid-template-columns: minmax(200px, 284px) minmax(0, 1fr);
   grid-template-rows: 84px 88px minmax(0, 1fr);
@@ -1093,9 +1095,10 @@ body { min-width: 360px; }
 .focusRuler .chordTimeline span { top: 0; bottom: 0; background: #252b31; color: #ededed; border: 0; border-radius: 6px; line-height: 44px; font-weight: 400; }
 .focusRuler .chordTimeline span[style] { border-right: 4px solid #141619; }
 .studio .trackControlsScroller { grid-column: 1; grid-row: 3; direction: ltr; border: 0; scrollbar-width: none; }
+.studio .trackControlsScroller > div { padding-bottom: var(--wave-scrollbar-height); }
 .studio .lanesScroller { grid-column: 2; grid-row: 3; background: transparent; scrollbar-width: thin; }
 .studio .trackControls {
-  height: 64px; margin-bottom: 8px; padding: 8px 10px; border: 0; border-radius: 9px;
+  height: var(--stem-height); margin-bottom: var(--stem-gap); padding: 8px 10px; border: 0; border-radius: 9px;
   background: #22262a; grid-template-columns: 34px minmax(55px, 1fr) minmax(40px, .8fr) 28px; gap: 8px;
 }
 .trackControls > div:first-child { width: 34px; height: 34px; background: #303134; border-radius: 6px; overflow: hidden; }
@@ -1107,7 +1110,7 @@ body { min-width: 360px; }
 .trackControls input[type="range"] { accent-color: #aeb2b5; min-width: 0; }
 .panControl { width: 28px; height: 32px; background: #303134; border-radius: 6px; }
 .panKnob { transform: scale(.25); transform-origin: center; }
-.studio .regionLane { height: 64px; padding: 0 0 8px; border: 0; background: transparent; }
+.studio .regionLane { height: calc(var(--stem-height) + var(--stem-gap)); padding: 0 0 var(--stem-gap); border: 0; background: transparent; }
 .studio .region { background: #263b4a; border-radius: 9px; }
 .studio .waveSvg path { fill: #83b6d5; }
 .studio .waveSvg line { stroke: #83b6d5; }
