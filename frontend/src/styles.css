@@ -1031,14 +1031,21 @@ body { min-width: 360px; }
 }
 .focusTransport, .focusMetrics, .focusHeaderActions,
 .focusZoom, .focusLibraryHeader { display: flex; align-items: center; gap: 12px; }
-.focusPlay { background: #005bac !important; color: #fff; }
 .focusClock { background: #141619; border-radius: 9px; padding: 8px 20px; font-size: 22px; font-variant-numeric: tabular-nums; }
 .focusHeader button, .focusLibraryHeader button, .focusZoom button, .focusSettings, .focusOptions button {
   border: 0; border-radius: 7px; background: #303134; color: #ededed; cursor: pointer; padding: 8px 12px;
 }
 .focusHeader button:disabled { opacity: .55; cursor: default; }
-.focusTransport button { min-width: 36px; padding: 8px; }
-.focusPlay { border-radius: 20px !important; min-width: 44px !important; }
+.focusTransport { flex: none; gap: 8px; }
+.focusTransport button {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; padding: 0;
+}
+.focusTransport svg { width: 18px; height: 18px; }
+.focusTransport button:not(:disabled):hover { background: #434952; }
+.focusTransport .focusPlay { width: 44px; border-radius: 18px; background: #005bac; color: white; }
+.focusTransport .focusPlay:not(:disabled):hover { background: #0872c5; }
+.focusTransport button:focus-visible { outline: 2px solid #82c6ff; outline-offset: 2px; }
 .focusMetrics .metric { border: 0; padding: 0; min-width: 80px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .focusMetrics .metric strong { font-size: 18px; font-weight: 600; color: #ededed; }
 .focusMetrics .metric small { font-size: 11px; font-weight: 400; color: #929398; }

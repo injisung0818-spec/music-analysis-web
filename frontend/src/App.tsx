@@ -1,3 +1,4 @@
+import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { ModeSwitch } from "./midi/ModeSwitch";
 import { jobKey, saveAudio } from "./midi/storage";
 import { ModalLayer, type ModalView } from "./ModalLayer";
@@ -818,9 +819,16 @@ export default function App() {
         <ModeSwitch volume={{value: globalVolume, onChange: setGlobalVolume}} analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
-          <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>▮◀</button>
-          <button className="focusPlay" aria-label={isPlaying ? "일시정지" : "재생"} onClick={togglePlayback} disabled={!canPlayStems}>{isPlaying ? "Ⅱ" : "▶"}</button>
-          <button aria-label="끝으로" title="끝으로" onClick={() => seek(duration)}>▶▮</button>
+          <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>
+            <SkipBack aria-hidden="true" />
+          </button>
+          <button className="focusPlay" aria-label={isPlaying ? "일시정지" : "재생"}
+            title={isPlaying ? "일시정지" : "재생"} onClick={togglePlayback} disabled={!canPlayStems}>
+            {isPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          </button>
+          <button aria-label="끝으로" title="끝으로" onClick={() => seek(duration)}>
+            <SkipForward aria-hidden="true" />
+          </button>
         </div>
         <div className="focusMetrics">
           <Metric value={bpmLabel === "--" ? "--" : bpmLabel + " BPM"} label="Tempo" />
