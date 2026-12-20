@@ -20,7 +20,7 @@ import soundfile
 
 from .midi_cache import cache_signature, mark_midi, reuse_midi
 from .music_analysis import analyze_music, prepare_source, unknown_music
-from .other_instruments import detect_other
+from .other_instruments import MODEL_SHA256, detect_other
 from .separation import Engine, SeparationPlan, stem_worker
 
 from pydantic import BaseModel
@@ -184,7 +184,7 @@ class MusicProcessor:
                     midi_dir.mkdir(exist_ok=True)
                     duration = stem_audio["frames"] / stem_audio["sample_rate"]
                     counts = await self._extract_midi(stem_paths, midi_dir, state, cached_stem_job,
-                                                      analysis, duration, errors)
+                                                      analysis, duration, errors, other_instruments)
                 except Exception as exc:
                     errors.update({name: f"MIDI 처리 실패 · {exc}" for name in stem_paths})
                 state.warnings.extend(f"{name} · {error}" for name, error in errors.items())
@@ -451,16 +451,18 @@ class MusicProcessor:
 
     async def _extract_midi(
         self, stem_paths: dict[str, Path], midi_dir: Path, state: JobState, cached_job: Path | None,
-        analysis: dict, duration: float, errors: dict[str, str],
+        analysis: dict, duration: float, errors: dict[str, str], other_instruments: dict | None,
     ) -> dict[str, int]:
         from .midi import write_midis
-        from .transcription import analyze_part, screen
+        from .transcription import analyze_part, filter_string_bleed, screen
 
         await self._set(state, "running", .6, "음표 분석 · 무음과 누음 확인 중")
         signature = await finish_thread_on_cancel(cache_signature) if state.separation_cache_key else None
+        strings = any(c["instrument"] == "strings" for c in (other_instruments or {}).get("candidates", []))
         if signature:
             timing = (analysis["bpm"], analysis["meter"], analysis["beats"])
-            signature = hashlib.sha256(json.dumps((signature, timing)).encode()).hexdigest()
+            identity = (signature, timing, MODEL_SHA256 if strings else None)
+            signature = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         if cached_job and signature:
             counts = await finish_thread_on_cancel(reuse_midi, cached_job / "midi", midi_dir, tuple(stem_paths), signature)
             if counts:
@@ -469,6 +471,12 @@ class MusicProcessor:
                 return counts
 
         gates = await finish_thread_on_cancel(screen, stem_paths, errors)
+        if strings:
+            try:
+                gates = await finish_thread_on_cancel(filter_string_bleed, stem_paths, gates)
+            except Exception as exc:
+                signature = None  # Do not cache unfiltered MIDI as a screened result.
+                state.warnings.append(f"현악 누음 추가 검사 실패 · 기본 MIDI 검사를 사용합니다 · {exc}")
         notes = {}
         for index, (part, path) in enumerate(stem_paths.items()):
             await self._set(state, "running", .63 + .04 * index, f"음표 분석 중 · {part} ({index + 1}/6)")

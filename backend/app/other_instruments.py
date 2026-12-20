@@ -52,7 +52,8 @@ def _windows(path: Path):
 
     with sf.SoundFile(path) as audio:
         size = round(WINDOW * audio.samplerate / SAMPLE_RATE)
-        for block in audio.blocks(blocksize=size, overlap=size // 2, dtype="float32", always_2d=True):
+        blocks = audio.blocks(blocksize=size, overlap=size // 2, dtype="float32", always_2d=True)
+        for index, block in enumerate(blocks):
             if len(block) < audio.samplerate / 4:
                 break
             mono = block.mean(axis=1)
@@ -65,7 +66,8 @@ def _windows(path: Path):
             samples = soxr.resample(mono, audio.samplerate, SAMPLE_RATE)[:WINDOW]
             if len(samples) < WINDOW:
                 samples = np.pad(samples, (0, WINDOW - len(samples)))
-            yield samples
+            start = index * (size - size // 2) / audio.samplerate
+            yield start, start + len(block) / audio.samplerate, samples
 
 
 def _classifier():
@@ -103,7 +105,7 @@ def detect_other(path: Path) -> dict:
     scores = {name: [] for name in FAMILIES}
     predict = None
     try:
-        for samples in _windows(path):
+        for _, _, samples in _windows(path):
             if predict is None:
                 try:
                     predict = _classifier()
@@ -120,3 +122,34 @@ def detect_other(path: Path) -> dict:
         return {"status": "insufficient_audio", "candidates": []}
     candidates = _rank(scores)
     return {"status": "ready" if candidates else "uncertain", "candidates": candidates}
+
+
+# YAMNet label indices for the sounds mapped to these MIDI parts.
+_TARGETS = {
+    "guitar": (135, 136, 138, 139, 140, 141),  # exclude bass guitar
+    "drums": (156, 157, 158, 159, 160, 161, 162, 163, 166, 167),
+}
+_ORCHESTRA = (179, *FAMILIES["strings"])
+_APPLAUSE = 62
+
+
+def bleed_windows(path: Path, part: str):
+    """Flag repeated competing sounds, keeping windows with positive part evidence."""
+    predict = _classifier()
+    previous = None
+    for start, end, samples in _windows(path):
+        output = predict(samples)
+        target = max(output[i] for i in _TARGETS[part])
+        competing = max(output[i] for i in _ORCHESTRA)
+        if part == "drums":
+            competing = max(competing, output[_APPLAUSE])
+        # Silence is skipped by _windows. Never join detections across a gap.
+        if target >= .04:
+            yield start, end, False
+            previous = None
+        elif competing >= .04 and competing >= 2 * target:
+            if previous is not None and start < previous[1]:
+                yield previous[0], end, True
+            previous = (start, end)
+        else:
+            previous = None
