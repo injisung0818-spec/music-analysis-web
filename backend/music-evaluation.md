@@ -69,3 +69,54 @@ python -m unittest discover -s tests -v
 ```
 
 Run `python tests/calibrate_music.py /path/to/labels.jsonl` from `backend`. Supply one song per line, using paths relative to the manifest and omitting unannotated tasks. Each included task needs varying scores and both hits and misses. The tool fits separate isotonic curves for BPM (±4%), exact key and chord labels weighted by annotated overlap. It emits knots for interpolation, without modifying the app or cache. Validate on separate songs before adopting a curve. No curve is enabled by default.
+
+## 실제 곡 통합 평가 (#17)
+
+기준은 `ceae8040`, macOS 27.2.1, Python 3.11.15, Node 24.18, MLX htdemucs_6s 표준 품질이다.
+각 발췌본 전체를 새 작업 디렉터리에서 두 번 처리했다. 분리 시 무작위 이동 때문에 음표 수와 경계가 달라질 수 있다.
+
+| 입력 | BPM · 키 추정 | 분리 및 악기 감지 | MIDI 음표 수 (1차 → 2차) |
+| --- | --- | --- | --- |
+| Choice, 25.026초 | 136.15 · D major | 드럼과 베이스 외 4개 스템은 −86 dBFS 이하, Other 분석 신호 부족 | 드럼 98 → 96, 베이스 66 → 65, 나머지 0 |
+| Hungarian Dance No. 5, 45.845초 | 97.72 → 97.55 · G minor | Other에서 strings 0.5645 → 0.543 | Other 477 → 483, 드럼 95 → 98, 기타 123 → 120, 베이스 2 → 3, 보컬 0 → 3, 피아노 0 |
+
+Choice 2차의 드럼과 베이스 RMS는 각각 −32.6, −28.7 dBFS였다. 현악 합주 1차의 Other, 기타, 드럼은 각각 −23.2, −33.3, −39.6 dBFS였다. 현악기 소리가 다른 파트로 분리되면서 드럼과 기타 음표가 대량 생성되는 문제를 [#21](https://github.com/injisung0818-spec/music-analysis-web/issues/21)에 등록했다. RMS는 채널 전체 평균 제곱으로 계산한 신호 크기다. 원본 개별 트랙이 없어 같은 스템 안의 누음 비율은 알 수 없다.
+
+**정답이 있는 비교군** — 위 저장 곡 섹션의 SongBPM·Tunebat 비교값이 있는 君の恋人になったら만 집계했다. 저장된 6개 스템을 `tests/compare_music.py`로 다시 분석해 140.10 BPM(기준 140, 절대 오차 0.10, ±1 BPM 이내 1/1), F major(일치 1/1)를 얻었다. 기존 MIDI 5개 파트의 편집·왕복도 통과했다. 원본 재분리를 생략한 개발용 비교군이므로 독립 정확도로 일반화할 수 없다. Choice는 박자 배율과 조성 정답이 없고, 현악 합주판은 가변 템포이며 작품명에 적힌 F♯ minor가 녹음의 실음 조성인지 확인되지 않아 두 곡 모두 정확도 분모에서 제외했다.
+
+### 원본 대비 음표 경계
+
+Choice 원본 믹스에서 100 ms Hann 창을 50 ms씩 옮기며 저역 기본음과 배음의 전환을 보고 첫 3.76초의 베이스 9개를 수동 근사했다. 스네어는 2.5~10 kHz 대역 10 ms RMS 피크와 중역 어택을 참고해 반복되는 강박 14개를 표시했다. `tests/choice-markers.json`의 배열은 0부터 세는 채널, MIDI 음높이, 시작 초, 선택적 종료 초 순서다. 표시 순으로 같은 채널·음높이에서 ±100 ms 이내 가장 가까운 시작점을 한 번씩만 연결했다. 아래는 재가져온 파일에서 측정한 평균 절대 오차다.
+
+| 형식 | 베이스 시작 ms (1차 → 2차) | 베이스 종료 ms | 스네어 시작 ms |
+| --- | ---: | ---: | ---: |
+| 원본 타이밍 | 29.65 → 27.75 | 127.61 → 52.25 | 2.76 → 2.76 |
+| 박자 정렬 | 33.51 → 33.51 | 71.46 → 54.73 | 17.64 → 17.64 |
+
+각 실행에서 두 형식 모두 9/9, 14/14가 연결됐다. 이는 표시한 구간의 매칭 수이며 추가 오탐을 벌점으로 처리하지 않는다. 예를 들어 1차 원본에서 첫 베이스가 0.197초에 둘로 나뉘어 첫 조각의 종료만 비교했다. 드럼 길이는 타격의 실제 감쇠 시간을 나타내지 않아 제외했다. 수동 경계의 불확실성이 있으므로 소수점은 집계 표기이며 측정 정밀도를 뜻하지 않는다. 현악 합주에는 음표별 기준이 없다.
+
+### 재현
+
+프로젝트 의존성과 로컬 모델을 준비하고 저장소 루트에서 Python 가상환경을 활성화한다. 예제 다운로드에는 인터넷이 필요하며 이후 분석과 전사는 로컬에서 실행한다. MLX 외 환경에서는 지원하는 엔진으로 바꾸고 결과에 명시한다.
+
+```sh
+npm --prefix frontend ci
+export PYTHONPATH="$PWD/backend" MUSIC_SEPARATION_ENGINE=mlx
+work=$(mktemp -d)
+for song in choice brahms; do
+  src=$(python -c 'import librosa, sys; print(librosa.ex(sys.argv[1], hq=True))' "$song")
+  for n in 1 2; do
+    out="$work/$song-$n"
+    python backend/tests/run_recording.py "$src" "$out" || exit 1
+    if [ "$song" = choice ]; then
+      node frontend/scripts/check-recording.mjs "$out" backend/tests/choice-markers.json || exit 1
+    else
+      node frontend/scripts/check-recording.mjs "$out" || exit 1
+    fi
+  done
+done
+```
+
+`evaluation.json`에 입력 SHA-256, 분석 요약과 RMS가 남는다. 원본과 박자 정렬 각각의 개별 파일과 합본을 편집기 코드로 열고 다시 저장해 채널·프로그램·PPQ·템포·음표 위치·길이·강세를 비교한다. 각 파트에서 피아노롤 오른쪽 끝 드래그 로직으로 음표 하나를 1틱 줄인 뒤 합본을 다시 열어 확인한다. 두 곡 모두 1차와 2차가 통과했다. 화면 포인터 조작과 브라우저 다운로드는 이 검사에 포함하지 않는다.
+
+음원은 배포하지 않는다. Choice는 [Admiral Bob feat. Snowflake](http://dig.ccmixter.org/files/admiralbob77/61638)의 곡을 Brian McFee가 드럼과 베이스로 편집한 비상업용 발췌본이다(출처 표기 CC BY-NC 3.0). [US Army Strings의 Brahms 연주](https://musopen.org/music/43805-hungarian-dance-no-5-in-f-sharp-minor-woo-1-string-orchestra-arr/)는 퍼블릭 도메인이다. 출처는 `librosa.util.example_info`에서 확인할 수 있다.
