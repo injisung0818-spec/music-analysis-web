@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from "react";
-import { Download, Layers, Drum, Piano } from "lucide-react";
+import { Download, Layers, Drum, Piano, Volume2, Square } from "lucide-react";
 import { clamp, clockText, colors, encodeMidi, endOf, initialProgram, type Score, type TimeMap, type Track } from "./model";
 import { instruments, kits } from "./synth";
 
@@ -38,8 +38,9 @@ function NotePreview({notes, map, duration}: {notes: Track["notes"]; map: TimeMa
   ) : <span>음표 없음</span>;
 }
 
-export function Mixer({score, focus, choose, update, readonly, name, map, duration, position, seek}: {
+export function Mixer({score, previewId, togglePreview, focus, choose, update, readonly, name, map, duration, position, seek}: {
   score: Score; name: string; focus: string; choose: (id: string) => void; readonly: boolean;
+  previewId: string; togglePreview: (track: Track) => void;
   update: (track: Track, patch: Partial<Track>) => void;
   map: TimeMap; duration: number; position: number; seek: (seconds: number) => void;
 }) {
@@ -60,6 +61,9 @@ export function Mixer({score, focus, choose, update, readonly, name, map, durati
       const color = colors[i % colors.length], drum = t.channel === 9;
       const program = initialProgram(t);
       const voices = drum ? kits : instruments;
+      const previewing = previewId === t.id;
+      const voiceName = voices[t.program ?? program] ?? "GM " + (program + 1);
+      const previewLabel = t.name + " " + voiceName + " 미리듣기" + (previewing ? " 중지" : "");
       return <div key={t.id} className={"msTrackRow" + (t.id === focus ? " focused" : "")}
         style={{"--ms-track-color":color} as CSSProperties}>
         <div className="msTrackControls">
@@ -78,11 +82,17 @@ export function Mixer({score, focus, choose, update, readonly, name, map, durati
               style={{accentColor:color}} onChange={e => update(t,{volume:Number(e.target.value)})}/>
             <small>{t.volume}%</small>
           </div>
-          <select disabled={readonly} aria-label={t.name+" 음색"} value={t.program ?? ""}
-            onChange={e => update(t,{program: e.target.value ? Number(e.target.value) : null})}>
-            <option value="">원본 · {voices[program] ?? "GM " + (program+1)}</option>
-            {Object.entries(voices).map(([n, label]) => <option key={n} value={n}>{label}</option>)}
-          </select>
+          <div className="msVoice">
+            <select disabled={readonly} aria-label={t.name+" 음색"} value={t.program ?? ""}
+              onChange={e => update(t,{program: e.target.value ? Number(e.target.value) : null})}>
+              <option value="">원본 · {voices[program] ?? "GM " + (program+1)}</option>
+              {Object.entries(voices).map(([n, label]) => <option key={n} value={n}>{label}</option>)}
+            </select>
+            <button type="button" aria-label={previewLabel} title={previewLabel} aria-pressed={previewing}
+              onClick={() => togglePreview(t)}>
+              {previewing ? <Square/> : <Volume2/>}{previewing ? "중지" : "듣기"}
+            </button>
+          </div>
         </div>
         <div className="msLane">
           <button className="msClip" aria-label={t.name + " 피아노 롤"} aria-pressed={focus === t.id} onClick={() => choose(t.id)}>

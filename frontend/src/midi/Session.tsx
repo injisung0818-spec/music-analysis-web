@@ -1,7 +1,7 @@
 import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
-import { clamp, durationTicks, pitchName, snap, timeMap, type Score } from "./model";
+import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
 import { Player } from "./synth";
@@ -59,6 +59,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const [position, setPosition] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
   const player = useRef<Player>();
+  const [previewId, setPreviewId] = useState("");
   const selected = useMemo(() => entries(score, ids), [score, ids]);
   const map = useMemo(() => timeMap(score.ppq, score.meta), [score.ppq, score.meta]);
   const tick = map.ticks(position);
@@ -97,6 +98,17 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
     const next = zoom * factor;
     setFitTimeline(next <= fitZoom);
     setManualZoom(clamp(next, fitZoom, MAX_ZOOM));
+  }
+
+  function togglePreview(track: Track) {
+    const engine = player.current!;
+    if (previewId === track.id) {
+      engine.stopPreview();
+      return;
+    }
+    engine.stopPreview();
+    setPreviewId(track.id);
+    void engine.previewVoice(track, () => setPreviewId("")).catch(() => report("음색 미리듣기를 시작하지 못했습니다."));
   }
 
   function toggle() {
@@ -218,7 +230,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
       <EditorSplit arrangement={
-        <Mixer score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
+        <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
           choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
           update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
       }>
