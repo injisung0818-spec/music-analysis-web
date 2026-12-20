@@ -8,6 +8,11 @@ import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
 const [directory, reference] = process.argv.slice(2);
 const json = path => JSON.parse(readFileSync(path, "utf8"));
 const result = json(join(directory, "analysis.json"));
+const {sha256, ...groups} = reference ? json(reference) : {};
+if (reference) {
+  assert.ok(sha256);
+  assert.equal(json(join(directory, "evaluation.json")).sha256, sha256, "Wrong recording for markers");
+}
 const read = name => decodeMidi(Uint8Array.from(readFileSync(join(directory, "midi", name + ".mid"))).buffer);
 const notes = track => track.notes.map(({start, length, pitch, velocity}) =>
   [start, length, pitch, velocity]).sort((a,b) => a[0]-b[0] || a[2]-b[2]);
@@ -64,7 +69,7 @@ for (const suffix of ["", "_quantized"]) {
   }
   console.log("all_tracks" + suffix, parts.map(s => [s.name, s.note_count]));
   if (reference) {
-    for (const [label, markers] of Object.entries(json(reference))) {
+    for (const [label, markers] of Object.entries(groups)) {
       console.log(label, measure(score, markers));
     }
   }
