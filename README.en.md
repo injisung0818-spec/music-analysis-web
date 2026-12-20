@@ -149,7 +149,7 @@ From the root, run `npm --prefix frontend run build` and, with Node.js 22.6 or n
 
 ## How to use
 
-1. In the upload dialog, choose Standard or High Quality and select an MP3/WAV. Standard uses shifts 1 and overlap 0.25; High Quality uses shifts 3 and overlap 0.50. High Quality takes longer and improvement varies by track.
+1. In the upload dialog, choose Standard or High Quality, select an MP3/WAV, then click **분석 시작** to start analysis. Standard uses shifts 1 and overlap 0.25; High Quality uses shifts 3 and overlap 0.50. High Quality takes longer and improvement varies by track.
 2. Check the separation status. If separation fails, the error and BPM/key/chord analysis remain available. Stem playback and export require all six stems.
 3. Choose an output format and export an instrumental, full mix, individual stems, or all six stems as a ZIP. Instrumental combines the five non-vocal stems. A shared gain reduction is applied only if the combined peak exceeds the limit. Player Solo/Mute/Volume/Pan settings do not affect exports.
 4. Use WAV or FLAC for DAW editing to preserve sample alignment. WAV provides generated 24-bit PCM; FLAC losslessly compresses the same PCM samples. Existing AAC-only files can be converted, but lost signal cannot be restored. Waveforms for older jobs are generated on a new separation.

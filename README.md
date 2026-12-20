@@ -168,7 +168,7 @@ python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID
 
 ## 사용 방법
 
-1. 업로드 창에서 Standard 또는 High Quality를 고르고 MP3/WAV 파일을 선택합니다. Standard는 shifts 1·overlap 0.25, High Quality는 shifts 3·overlap 0.50으로 분리합니다. High Quality는 처리 시간이 길고 개선 폭은 곡마다 다릅니다.
+1. 업로드 창에서 Standard 또는 High Quality를 고르고 MP3/WAV 파일을 선택한 뒤 **분석 시작**을 누릅니다. Standard는 shifts 1·overlap 0.25, High Quality는 shifts 3·overlap 0.50으로 분리합니다. High Quality는 처리 시간이 길고 개선 폭은 곡마다 다릅니다.
 2. 분리 상태를 확인합니다. 분리에 실패한 곡은 오류와 BPM·키·코드 분석을 볼 수 있습니다. 스템 재생과 스템 내보내기는 6개 스템이 모두 준비된 곡에서 사용할 수 있습니다.
 3. 내보내기에서 출력 형식을 고른 뒤 **Instrumental 다운로드**, 전체 믹스, 개별 스템 또는 **6개 스템 ZIP 다운로드**를 사용합니다. Instrumental은 보컬을 제외한 5개 스템을 합성합니다. 스템 합이 피크 한도를 넘을 때만 전체에 같은 감쇠를 적용합니다. 내보내기에는 플레이어의 Solo·Mute·Volume·Pan 설정이 적용되지 않습니다.
 4. DAW 편집에는 샘플 정렬을 유지하는 WAV 또는 FLAC을 사용하세요. WAV는 모델이 생성한 24비트 PCM을 그대로 제공하고, FLAC은 같은 PCM 샘플을 압축합니다. AAC로만 저장된 이전 작업은 그대로 변환할 수 있으며 손실된 신호는 복원할 수 없습니다. 이전 작업의 파형은 새로 분리할 때 생성됩니다.

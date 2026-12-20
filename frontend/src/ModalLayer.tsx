@@ -9,6 +9,7 @@ const exportButtonClass = "dialogControl dialogControlBorder min-h-[36px] px-[10
 export function ModalLayer({
   view,
   fileName,
+  pendingFile,
   job,
   progress,
   error,
@@ -33,6 +34,7 @@ export function ModalLayer({
   onAddFolder,
   onOpenUpload,
   onFile,
+  onStartAnalysis,
   onExportWhole,
   onExportInstrumental,
   onExportSelected,
@@ -43,6 +45,7 @@ export function ModalLayer({
 }: {
   view: ModalView;
   fileName: string;
+  pendingFile: File | null;
   job: JobResponse | null;
   progress: number;
   error: string | null;
@@ -67,6 +70,7 @@ export function ModalLayer({
   onAddFolder: () => void;
   onOpenUpload: () => void;
   onFile: (file: File) => void | Promise<void>;
+  onStartAnalysis: () => void;
   onExportWhole: () => void | Promise<void>;
   onExportInstrumental: () => void;
   onExportSelected: () => void | Promise<void>;
@@ -238,10 +242,12 @@ export function ModalLayer({
                 if (file) void onFile(file);
               }}
             />
-            <span className="text-[18px] font-extrabold">{fileName || "파일 선택"}</span>
+            <span className="text-[18px] font-extrabold">{pendingFile?.name || fileName || "파일 선택"}</span>
             <small className="text-[12px] text-[#bdbdbd]">MP3 또는 WAV</small>
           </label>
-          <div className="uploadStatus grid grid-cols-[1fr_auto] gap-[10px] rounded-ui border border-solid border-[#252525] bg-[#252525] p-[14px] text-ui text-[#cfcfcf]">
+          {pendingFile ? (
+            <p role="status">파일이 선택되었습니다. 분석 시작을 눌러 주세요.</p>
+          ) : <div className="uploadStatus grid grid-cols-[1fr_auto] gap-[10px] rounded-ui border border-solid border-[#252525] bg-[#252525] p-[14px] text-ui text-[#cfcfcf]">
             <span>{uploadBusy ? "업로드 중" : status}</span>
             <strong>{progress}%</strong>
             <div className="meterBar">
@@ -250,7 +256,8 @@ export function ModalLayer({
             <p>{error || job?.error ? normalizeErrorMessage(error ?? job?.error) : uploadBusy ? "파일을 전송하고 있습니다." : message}</p>
             {job?.status === "running" && <p>음원 분리{job.music_analysis && " → 음악 분석"}{job.midi && " → 음표 분석 → MIDI 생성"}</p>}
             {job?.separation_error && <p className="separationNotice failed">{job.separation_error}</p>}
-          </div>
+          </div>}
+          {!fileName && <button className="resultAction primary" disabled={!pendingFile || uploadBusy} onClick={onStartAnalysis}>분석 시작</button>}
           {job?.status === "done" && exportableStems.length > 0 && (
             <button className="resultAction primary" onClick={onOpenExport}>결과 다운로드</button>
           )}

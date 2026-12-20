@@ -139,6 +139,7 @@ export default function App() {
   const [openSongMenuId, setOpenSongMenuId] = useState<string | null>(null);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [uploadFileName, setUploadFileName] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [separationQuality, setSeparationQuality] = useState<SeparationQuality>("standard");
   const [separationEngine, setSeparationEngine] = useState<SeparationEngine | "">("");
   const [includeMidi, setIncludeMidi] = useState(true);
@@ -382,6 +383,26 @@ export default function App() {
     }
   }, [currentTime, displayDuration, isPlaying, timelineWidth]);
 
+  function stageFile(file: File) {
+    if (uploadInFlightRef.current) return;
+    setModalView("upload");
+    setUploadFileName("");
+    if (!/\.(mp3|wav)$/i.test(file.name)) {
+      setPendingFile(null);
+      setError("MP3 또는 WAV 파일을 선택하세요.");
+      return;
+    }
+    setError(null);
+    setPendingFile(file);
+  }
+
+  function startPendingAnalysis() {
+    if (!pendingFile || uploadInFlightRef.current) return;
+    const file = pendingFile;
+    setPendingFile(null);
+    void handleFile(file);
+  }
+
   async function handleFile(file: File) {
     if (uploadInFlightRef.current) return;
     uploadInFlightRef.current = true;
@@ -423,6 +444,7 @@ export default function App() {
 
   function openUploadModal() {
     setError(null);
+    setPendingFile(null);
     setUploadFileName("");
     setModalView("upload");
   }
@@ -890,7 +912,7 @@ export default function App() {
           event.preventDefault();
           setIsDragging(false);
           const file = event.dataTransfer.files?.[0];
-          if (file) void handleFile(file);
+          if (file) stageFile(file);
         }}
       >
         {libraryOpen && <aside
@@ -1047,6 +1069,7 @@ export default function App() {
         <ModalLayer
           view={modalView}
           fileName={uploadFileName}
+          pendingFile={pendingFile}
           job={modalView === "upload" && !uploadFileName ? null : job}
           progress={modalView === "upload" && !uploadFileName ? 0 : progress}
           error={error}
@@ -1070,7 +1093,8 @@ export default function App() {
           onClose={() => setModalView(null)}
           onAddFolder={addFolder}
           onOpenUpload={openUploadModal}
-          onFile={handleFile}
+          onFile={stageFile}
+          onStartAnalysis={startPendingAnalysis}
           onExportWhole={exportWholeSong}
           onExportInstrumental={exportInstrumental}
           onExportSelected={() => exportStems(exportSeparateStems ? "zip" : "mix", exportStemSelection)}
