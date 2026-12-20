@@ -120,3 +120,7 @@ done
 `evaluation.json`에 입력 SHA-256, 분석 요약과 RMS가 남는다. 원본과 박자 정렬 각각의 개별 파일과 합본을 편집기 코드로 열고 다시 저장해 채널·프로그램·PPQ·템포·음표 위치·길이·강세를 비교한다. 각 파트에서 피아노롤 오른쪽 끝 드래그 로직으로 음표 하나를 1틱 줄인 뒤 합본을 다시 열어 확인한다. 두 곡 모두 1차와 2차가 통과했다. 화면 포인터 조작과 브라우저 다운로드는 이 검사에 포함하지 않는다.
 
 음원은 배포하지 않는다. Choice는 [Admiral Bob feat. Snowflake](http://dig.ccmixter.org/files/admiralbob77/61638)의 곡을 Brian McFee가 드럼과 베이스로 편집한 비상업용 발췌본이다(출처 표기 CC BY-NC 3.0). [US Army Strings의 Brahms 연주](https://musopen.org/music/43805-hungarian-dance-no-5-in-f-sharp-minor-woo-1-string-orchestra-arr/)는 퍼블릭 도메인이다. 출처는 `librosa.util.example_info`에서 확인할 수 있다.
+
+## Other 스템 후속 조사
+
+[악기별 추가 분리 실험과 채택 판단 (#18)](other-separation.md)에서 현악과 트럼펫의 누음, 합산 오차와 처리 비용을 비교했다.
