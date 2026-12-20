@@ -28,7 +28,7 @@ def cache_signature() -> str | None:
             return None
         releases = {}
         for name in (
-            "coremltools", "tensorflow", "tensorflow-cpu", "tensorflow-intel", "tensorflow-macos",
+            "ai-edge-litert", "coremltools", "tensorflow", "tensorflow-cpu", "tensorflow-intel", "tensorflow-macos",
             "tf-nightly", "tflite-runtime", "onnxruntime", "onnxruntime-gpu", "onnxruntime-silicon",
             "librosa", "numpy", "scipy", "soxr", "soundfile", "pretty-midi", "mido",
         ):
@@ -38,7 +38,7 @@ def cache_signature() -> str | None:
                 releases[name] = None
         artifacts = {str(file): digest(package.locate_file(file)) for file in models}
         return hashlib.sha256(json.dumps((
-            4, sys.version, platform.platform(), package.version, releases, artifacts,
+            5, sys.version, platform.platform(), package.version, releases, artifacts,
         ), sort_keys=True).encode()).hexdigest()
     except (PackageNotFoundError, OSError):
         return None

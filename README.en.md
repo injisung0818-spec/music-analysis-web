@@ -119,6 +119,8 @@ Save either field to keep the correction for that song in this browser. Clear BP
 
 Vocals and bass use monophonic lines with selected bends. Guitar, piano and other allow chords. Band attacks map to kick, snare and hi-hats on GM channel 10. The beat-aligned version snaps close attacks to sixteenths or triplets within 35 ms and 7.5% of one local beat. MIDI uses a single tempo. Question marks flag uncertainty. Meter selection covers 3/4 and 4/4 with a 4/4 fallback. Missing tempo uses 120 BPM without moving notes. Bleed, soft parts, double-time ambiguity and simultaneous percussion can produce errors.
 
+When Other contains a strings candidate, local YAMNet checks relatively weak drum and guitar tracks for repeated orchestral sounds and, on drums, applause. Windows with evidence of the target instrument are protected. Quiet notes may still be missed and bleed can remain. If classification is unavailable, standard transcription continues. Existing MIDI exports and stem audio are unchanged.
+
 From backend, run `python -m unittest discover -s tests -v` and `python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID`. Add `--source song.mp3 --soundfont GM.sf2` for FluidSynth comparison.
 
 ### MIDI mode and piano roll

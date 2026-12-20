@@ -12,11 +12,12 @@ from .coreml_midi import predictions
 from .midi import MONO, Note
 
 SR = 22050
+GATE_HOP = 551
 RANGES = {"vocals": (36, 91), "bass": (23, 62), "guitar": (35, 93), "piano": (21, 108), "other": (24, 103)}
 
 
 def envelope(y):
-    return librosa.feature.rms(y=y, frame_length=1102, hop_length=551)[0]
+    return librosa.feature.rms(y=y, frame_length=2 * GATE_HOP, hop_length=GATE_HOP)[0]
 
 
 def screen(paths: dict[str, Path], errors: dict) -> dict:
@@ -48,6 +49,28 @@ def screen(paths: dict[str, Path], errors: dict) -> dict:
     return gates
 
 
+def filter_string_bleed(paths, gates):
+    """Return new MIDI gates. Keep the original gates intact on classifier failure."""
+    from .other_instruments import bleed_windows
+
+    filtered = gates.copy()
+    if "other" not in gates:
+        return filtered
+    # All gates use the same time-varying floor. Only inspect secondary parts.
+    limit = .5 * np.linalg.norm(gates["other"])
+    for part in ("drums", "guitar"):
+        if part not in gates or np.linalg.norm(gates[part]) >= limit:
+            continue
+        gate = gates[part]
+        reject = np.zeros(len(gate), dtype=bool)
+        protect = np.zeros_like(reject)
+        for start, end, bleed in bleed_windows(paths[part], part):
+            mask = reject if bleed else protect
+            mask[round(start * SR / GATE_HOP):round(end * SR / GATE_HOP)] = True
+        filtered[part] = np.where(reject & ~protect, 0, gate)
+    return filtered
+
+
 def velocity(strength):
     return int(np.clip(round(116 * float(strength) ** .55), 1, 127))
 
@@ -71,7 +94,7 @@ def drum_hits(y, gate):
                                   distance=13 if pitch == 42 else 18, prominence=scale * .11)[0] - 1
         for index in peaks:
             start = max(0, (index * hop - 110) / SR)
-            if gate[min(len(gate) - 1, round(start * SR / 551))] < 1:
+            if gate[min(len(gate) - 1, round(start * SR / GATE_HOP))] < 1:
                 continue
             peak = power[index:index + 7].max()
             if peak < max(.00025, power.max() * .04):
@@ -153,7 +176,7 @@ def pitched_notes(part, y, gate):
         if not lo <= pitch <= hi or confidence < .31 or j <= i:
             continue
         start, end = float(times[i]), float(times[j])
-        left, right = round(start * SR / 551), round(end * SR / 551)
+        left, right = round(start * SR / GATE_HOP), round(end * SR / GATE_HOP)
         if end - start < .06 or np.mean(gate[left:right] >= 1) < .55:
             continue
         power = float(rms[left:min(left + 6, right)].max())
