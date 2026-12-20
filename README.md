@@ -146,6 +146,8 @@ python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID
 
 **악기 음색**은 트랙의 음색 메뉴에서 고릅니다. 피아노·기타·베이스·스트링·신스 계열 14개 음색과 채널 10의 GM 드럼 47음(35~81)을 로컬 샘플로 재생합니다. 음높이와 피치 벤드는 재생 속도에, 강세(Velocity)는 음량에 반영됩니다. 록·전자·브러시 드럼 등 샘플이 없는 음색이나 제때 불러오지 못한 음은 기존 합성기로 재생합니다. MIDI 파일에는 샘플 오디오가 포함되지 않아 다른 플레이어에서는 음색이 다를 수 있습니다.
 
+음색 메뉴 옆의 **듣기**를 누르면 선택한 음색으로 짧은 예제 음표나 드럼 패턴을 들을 수 있습니다. **중지**를 누르거나 다른 트랙을 미리 들으면 이전 예제가 멈춥니다. 미리듣기는 곡의 재생 위치와 편집 기록을 바꾸지 않습니다. 트랙의 볼륨·음소거·솔로와 관계없이 MIDI 모드의 **전체 볼륨**으로 조절합니다.
+
 선택 패키지 [soundfont-for-samplers 0.0.3](https://www.npmjs.com/package/soundfont-for-samplers/v/0.0.3)은 Frank Wen의 [FluidR3](https://sources.debian.org/src/fluid-soundfont/3.1-6/COPYING/)를 사용합니다. 다운로드는 약 104 MiB, 설치 후 약 124.5 MiB입니다. `npm run dev`와 `npm run build`는 시작 전에 MP3 355개와 MIT 라이선스 고지를 `frontend/public/midi-samples/`에 준비합니다. 배포 시 `dist/midi-samples/`(약 7.1 MiB)에 있는 `LICENSE.txt`도 함께 제공하세요.
 
 상단의 **전체 볼륨**은 모드별로 조절합니다. 음원 모드에서는 스템과 메트로놈에, MIDI 모드에서는 샘플·합성음과 비교 음원에 적용됩니다. 모드를 오가도 각 모드의 값이 유지됩니다.
