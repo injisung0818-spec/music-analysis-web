@@ -1,4 +1,4 @@
-import { durationTicks, endOf, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
+import { durationTicks, endOf, initialProgram, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
 import { SampleBank } from "./samples.ts";
 
 export const instruments: Record<number, string> = {
@@ -11,6 +11,11 @@ export const kits: Record<number, string> = {0:"GM 드럼", 16:"록 드럼", 24:
 export type Mix = "midi" | "audio" | "both";
 
 type Point = { time: number; value: number };
+type Preview = {
+  sources: Set<AudioScheduledSourceNode>;
+  finished: () => void;
+};
+type Voice = { drums: boolean; bends: Point[]; pitch: number; level: number; program: number };
 type Lane = {
   notes: Note[]; cursor: number; preload: number; drums: boolean;
   program: Point[]; bends: Point[]; volume: Point[];
@@ -48,7 +53,7 @@ function programAt(lane: Lane, time: number) {
   return lane.program[upper(lane.program, time) - 1]?.value ?? 0;
 }
 
-function bend(detune: AudioParam, lane: Lane, from: number, to: number, at: number) {
+function bend(detune: AudioParam, lane: Pick<Lane, "bends">, from: number, to: number, at: number) {
   const i = upper(lane.bends, from);
   detune.setValueAtTime(lane.bends[i - 1]?.value ?? 0, at);
   for (let j = i; j < lane.bends.length && lane.bends[j].time < to; j++)
@@ -79,6 +84,7 @@ export class Player {
   private reference = this.context.createGain();
   private noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
   private sources = new Set<AudioScheduledSourceNode>();
+  private preview?: Preview;
   private timer = 0;
   private preparing = 0;
   private origin = 0;
@@ -124,6 +130,7 @@ export class Player {
   }
 
   configure(score: Score, map: TimeMap) {
+    this.stopPreview();
     this.map = map;
     this.midiDuration = map.seconds(durationTicks(score));
     this.until = Math.max(this.midiDuration, this.original?.duration ?? 0);
@@ -151,23 +158,69 @@ export class Player {
     }
   }
 
-  private schedule(source: AudioScheduledSourceNode, start: number, stop: number, offset = 0) {
-    this.sources.add(source);
-    source.onended = () => { source.disconnect(); this.sources.delete(source); };
+  stopPreview() {
+    const preview = this.preview;
+    if (!preview) return;
+    this.preview = undefined;
+    for (const source of preview.sources) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    preview.sources.clear();
+    preview.finished();
+  }
+
+  async previewVoice(track: Track, finished: () => void) {
+    this.stopPreview();
+    const preview: Preview = { sources: new Set(), finished };
+    this.preview = preview;
+    const program = track.program ?? initialProgram(track);
+    const drums = track.channel === 9;
+    const pitches = drums ? [36, 42, 38, 46] : program >= 32 && program < 40 ? [36, 40, 43] : [60, 64, 67];
+    try {
+      const loading = this.samples.ready.then(() => {
+        if (this.preview !== preview) return;
+        return Promise.all(pitches.map(p => this.samples.request(program, drums, p)?.entry.pending));
+      });
+      await Promise.all([this.context.resume(), Promise.race([
+        loading, new Promise(resolve => window.setTimeout(resolve, 300))
+      ])]);
+      // A later click or session change may have cancelled this phrase during decoding.
+      if (this.preview !== preview) return;
+      const at = this.context.currentTime + .015;
+      pitches.forEach((pitch, i) => {
+        const duration = drums ? .14 : i === pitches.length - 1 ? .44 : .23;
+        const voice = { drums, program, pitch, level: .65, bends: [] };
+        this.sound(voice, 0, 0, duration, at + i * (drums ? .2 : .26), preview);
+      });
+    } catch (error) {
+      if (this.preview !== preview) return;
+      this.stopPreview();
+      throw error;
+    }
+  }
+
+  private schedule(source: AudioScheduledSourceNode, start: number, stop: number, offset = 0, preview?: Preview) {
+    const sources = preview?.sources ?? this.sources;
+    sources.add(source);
+    source.onended = () => {
+      source.disconnect();
+      sources.delete(source);
+      if (preview && this.preview === preview && !sources.size) this.stopPreview();
+    };
     if (source instanceof AudioBufferSourceNode) source.start(start, offset);
     else source.start(start);
     source.stop(stop);
   }
 
-  private sound(lane: Lane, note: Note, from: number, to: number, at: number) {
+  private sound(lane: Voice, start: number, from: number, to: number, at: number, preview?: Preview) {
     const ctx = this.context;
-    const pitch = note.pitch;
-    const level = (lane.volume[upper(lane.volume, from) - 1]?.value ?? 1) * note.velocity / 127;
+    const { pitch, level, program } = lane;
     const gain = ctx.createGain();
-    gain.connect(this.bus);
+    // Audition independently of the song's mute/solo and reference mix.
+    gain.connect(preview ? this.master : this.bus);
     const end = at + Math.max(.008, to - from);
-    const start = this.map.seconds(note.start);
-    const program = programAt(lane, start);
     const sample = this.samples.request(program, lane.drums, pitch);
     const clip = sample?.entry.clip;
     if (sample && clip) {
@@ -189,7 +242,7 @@ export class Player {
       gain.gain.setValueAtTime(peak, end);
       gain.gain.linearRampToValueAtTime(0, end + release);
       source.connect(gain);
-      this.schedule(source, at, end + release, offset);
+      this.schedule(source, at, end + release, offset, preview);
       return;
     }
     const filter = ctx.createBiquadFilter();
@@ -212,12 +265,12 @@ export class Player {
         drum.frequency.setValueAtTime(kick ? 150 : 240 + (pitch - 41) * 20, at);
         drum.frequency.exponentialRampToValueAtTime(kick ? 46 : 92 + (pitch - 41) * 14, at + .07);
         drum.connect(filter);
-        this.schedule(drum, at, tail);
+        this.schedule(drum, at, tail, 0, preview);
       } else {
         const noise = ctx.createBufferSource();
         noise.buffer = this.noise;
         noise.connect(filter);
-        this.schedule(noise, at, tail);
+        this.schedule(noise, at, tail, 0, preview);
       }
       return;
     }
@@ -233,7 +286,7 @@ export class Player {
     gain.gain.exponentialRampToValueAtTime(peak * sustain, end);
     gain.gain.linearRampToValueAtTime(0, end + .035);
     osc.connect(filter);
-    this.schedule(osc, at, end + .04);
+    this.schedule(osc, at, end + .04, 0, preview);
   }
 
   private pump = () => {
@@ -249,7 +302,9 @@ export class Player {
         const end = this.map.seconds(endOf(note));
         if (end <= now || (lane.drums && start < now - .05)) continue;
         const from = Math.max(now, start);
-        this.sound(lane, note, from, end, this.origin + from);
+        const level = (lane.volume[upper(lane.volume, from) - 1]?.value ?? 1) * note.velocity / 127;
+        const voice = { drums: lane.drums, bends: lane.bends, pitch: note.pitch, level, program: programAt(lane, start) };
+        this.sound(voice, start, from, end, this.origin + from);
       }
     }
   };
@@ -299,6 +354,7 @@ export class Player {
   }
 
   close() {
+    this.stopPreview();
     this.pause(0);
     this.lanes = [];
     this.samples.close();

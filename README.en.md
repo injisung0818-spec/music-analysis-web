@@ -127,6 +127,8 @@ Run `npm --prefix frontend ci` from the repository root, then restart the develo
 
 **Instrument sounds** are selected in the track's voice menu. Local samples cover 14 piano, guitar, bass, string and synth voices plus 47 standard GM drum hits on channel 10 (notes 35–81). Pitch and bends change playback speed. Velocity controls gain. The built-in synth plays unsupported sounds, including rock, electronic and brush kits, and any note whose sample is missing or late. Exported MIDI files contain no sample audio, so other players may sound different.
 
+Click **듣기** (Listen) beside a voice selector to hear a short phrase or drum pattern in that voice. Click **중지** (Stop) or preview another track to end the previous phrase. Previewing leaves the playhead and edit history unchanged. Adjust the preview with the MIDI master volume. Track volume, mute and solo apply only to song playback.
+
 The optional [soundfont-for-samplers 0.0.3](https://www.npmjs.com/package/soundfont-for-samplers/v/0.0.3) package uses Frank Wen's [FluidR3](https://sources.debian.org/src/fluid-soundfont/3.1-6/COPYING/). It downloads about 104 MiB and occupies about 124.5 MiB after installation. Both `npm run dev` and `npm run build` prepare 355 MP3 files and the MIT notice in `frontend/public/midi-samples/`. When deploying, include `LICENSE.txt` with the rest of `dist/midi-samples/` (about 7.1 MiB).
 
 **전체 볼륨** is set separately in each mode. Audio mode controls the stems and metronome, while MIDI mode controls sampled and synthesized MIDI and reference audio. Each level is retained when you switch modes.
