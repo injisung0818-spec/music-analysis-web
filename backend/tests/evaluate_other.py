@@ -1,4 +1,4 @@
-"""Offline two-source study. No downloads, model training service or audio writes."""
+"""Offline two-source study. No downloads, model training service or persistent audio writes."""
 import argparse
 import hashlib
 import json
@@ -87,16 +87,31 @@ def normalize(samples):
     return samples * (.05 / rms)
 
 
-def study(strings, trumpet):
+def classify(samples):
+    from tempfile import TemporaryDirectory
+    from app.other_instruments import detect_other
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "probe.wav"
+        sf.write(path, samples, RATE, subtype="FLOAT")
+        return detect_other(path)
+
+
+def study(strings, trumpet, tags=False):
     # Two seconds of isolated reference per source, never reused for scoring.
     solo = [normalize(x[:2*RATE]) for x in (strings, trumpet)]
     b = normalize(trumpet[2*RATE:5*RATE])
+    offsets = (2, 17, 32)
+    if tags:
+        yield dict(trumpet=classify(b), mixes=[
+            classify(normalize(strings[i*RATE:(i+3)*RATE]) + b) for i in offsets
+        ])
     for count in (0, 1, 16):
         start = time.perf_counter()
         templates = [dictionary(x, count) for x in solo] if count else None
         setup_ms = (time.perf_counter() - start) * 1000
         rows = []
-        for offset in (2, 17, 32):
+        for offset in offsets:
             a = normalize(strings[offset*RATE:(offset+3)*RATE])
             rows.append(evaluate(a, b, templates))
         yield dict(atoms_per_source=count, setup_ms=round(setup_ms, 2),
@@ -107,9 +122,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("strings", type=Path)
     parser.add_argument("trumpet", type=Path)
+    parser.add_argument("--tags", action="store_true", help="Also run cached YAMNet offline")
     args = parser.parse_args()
+    if args.tags:
+        import os
+        os.environ["HF_HUB_OFFLINE"] = "1"
     for path in (args.strings, args.trumpet):
         with path.open("rb") as stream:
             print(hashlib.file_digest(stream, "sha256").hexdigest())
-    for row in study(read_clip(args.strings, 35), read_clip(args.trumpet, 5)):
+    for row in study(read_clip(args.strings, 35), read_clip(args.trumpet, 5), args.tags):
         print(json.dumps(row, allow_nan=False))
