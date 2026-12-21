@@ -1,5 +1,6 @@
+import { replaceNotes } from "./editing.ts";
 import { listenForNotes } from "./live.ts";
-import { byStart, type Note, type TimeMap } from "./model.ts";
+import { byStart, snap, type Note, type Score, type Track, type TimeMap } from "./model.ts";
 
 // Event timestamps and performance.now() share a clock. The transport supplies
 // the corresponding song position, including negative lead-in before tick zero.
@@ -28,6 +29,22 @@ export function countIn(map: TimeMap, position: number, bars: number) {
   return { beats: beats * bars, interval };
 }
 
+export type RecordingTiming = "original" | "grid";
+
+// Capture returns notes in start order. A meter change is also a grid line,
+// even when it cuts the previous grid interval short.
+export function timeRecording(notes: Note[], map: TimeMap, step: number) {
+  if (!step) return notes;
+  let boundary = 0;
+  return notes.map(note => {
+    while (map.meters[boundary]?.tick <= note.start) boundary++;
+    const next = map.meters[boundary]?.tick ?? Infinity;
+    const line = snap(note.start, step, map);
+    const start = next - note.start <= Math.abs(line - note.start) ? next : line;
+    return { ...note, start };
+  }).sort(byStart);
+}
+
 // The editor cannot pair overlapping note-offs on the same output channel.
 // Keep original notes and accept every non-conflicting note from this take.
 export function availableNotes(existing: Note[], recorded: Note[]) {
@@ -49,4 +66,15 @@ export function availableNotes(existing: Note[], recorded: Note[]) {
     lastEnd.set(pitch, start + length);
     return true;
   });
+}
+
+// Filter only after timing is final. Same-tick ties retain capture order.
+export function insertRecording(score: Score, track: Track, notes: Note[], map: TimeMap, step: number) {
+  const accepted = availableNotes(track.notes, timeRecording(notes, map, step));
+  const additions = accepted.map(note => ({track: track.id, note}));
+  return {
+    score: additions.length ? replaceNotes(score, new Map(), additions) : score,
+    ids: new Set(accepted.map(note => note.id)),
+    excluded: notes.length - accepted.length,
+  };
 }

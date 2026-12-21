@@ -5,7 +5,8 @@ import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src
 import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
 import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts";
 import { listenForNotes } from "../src/midi/live.ts";
-import { availableNotes, capture, countIn } from "../src/midi/recording.ts";
+import { availableNotes, capture, countIn, insertRecording, timeRecording } from "../src/midi/recording.ts";
+import { commitEdit, travelEdit } from "../src/midi/history.ts";
 
 function midi() {
   const events = [
@@ -284,4 +285,78 @@ test("zero timestamp MIDI packets fall back to the browser clock", () => {
   dispatch(0, 0x90, 60, 80);
   dispatch(0, 0x80, 60, 0);
   assert.ok(finish()[0].length >= 1);
+});
+
+function played(id, start, pitch = 60, length = 90) {
+  return {id, start, pitch, length, velocity:93, release:27, bends:[]};
+}
+
+test("original and straight/triplet recording timing preserve durations and velocities across tempo changes", () => {
+  const score = midi();
+  const map = timeMap(score.ppq, score.meta);
+  const {input, dispatch} = timedInput();
+  const finish = capture(input, map, 0, ms => ms / 1000, () => "take");
+  dispatch(420, 0x90, 61, 101);
+  dispatch(650, 0x80, 61, 29);
+  const raw = finish(800);
+  assert.equal(map.tempo(480).us, 750000);
+  assert.equal(raw[0].length, 576 - 403);
+  for (const [step, start] of [[0,403], [120,360], [160,480], [80,400]]) {
+    assert.deepEqual(timeRecording(raw, map, step), [{...raw[0], start}]);
+    assert.equal(raw[0].start, 403);
+  }
+});
+
+test("a meter change ends a partial grid interval and restarts triplet spacing", () => {
+  const map = timeMap(480, [{tick:530, event:{type:"timeSignature", numerator:3, denominator:8}}]);
+  const raw = [470, 501, 515, 529, 535, 619].map(tick => played(String(tick), tick));
+  assert.deepEqual(timeRecording(raw, map, 160).map(n => n.start), [480,480,530,530,530,690]);
+});
+
+test("recording protects original notes after snapping and allows chords and touching boundaries", () => {
+  const score = midi(), track = score.tracks[0];
+  const map = timeMap(score.ppq, score.meta);
+  const before = structuredClone(score);
+  // The existing pitch 52 occupies [120,360). Only grid mode moves this note into it.
+  const near = played("near", 61, 52, 45);
+  assert.equal(insertRecording(score, track, [near], map, 0).excluded, 0);
+  const blocked = insertRecording(score, track, [near], map, 120);
+  assert.equal(blocked.score, score);
+  assert.equal(blocked.excluded, 1);
+  const result = insertRecording(score, track, [
+    played("left", 4, 52, 120), near, played("chord", 115, 61, 25),
+    played("duplicate", 149, 61, 20), played("right", 350, 52),
+  ], map, 120);
+  assert.equal(result.excluded, 2);
+  assert.deepEqual([...result.ids], ["left", "chord", "right"]);
+  assert.deepEqual(score, before);
+  assert.equal(result.score.tracks[1], score.tracks[1]);
+  assert.ok(result.score.tracks[0].notes.includes(track.notes[0]));
+});
+
+test("one recording is one history entry even after a slider edit, redo reuses the exact take", () => {
+  const score = midi(), track = score.tracks[0];
+  const map = timeMap(score.ppq, score.meta);
+  const edited = replaceNotes(score, new Map([[track.notes[0].id, {velocity:76}]]));
+  const previous = commitEdit({edit:score, past:[], future:[]}, edited, false);
+  const result = insertRecording(edited, edited.tracks[0], [
+    played("one", 702), played("two", 705, 67)
+  ], map, 160);
+  const before = {ids:new Set([track.notes[0].id]), position:.6, target:track.id, focus:track.id};
+  const after = {...before, ids:result.ids, position:1.5};
+  const recorded = commitEdit(previous, result.score, true, {before, after});
+  assert.equal(recorded.past.length, 2);
+  const undo = travelEdit(recorded, true);
+  assert.equal(undo.history.edit, edited);
+  assert.deepEqual(undo.view, before);
+  assert.equal(travelEdit(undo.history, true).history.edit, score);
+  // A fully rejected take must preserve redo.
+  const empty = insertRecording(edited, edited.tracks[0], [played("blocked", 120, 52)], map, 0);
+  assert.equal(commitEdit(undo.history, empty.score, false), undo.history);
+  const redo = travelEdit(undo.history, false);
+  assert.deepEqual(redo.view, after);
+  assert.equal(redo.history.edit, result.score);
+  const file = encodeMidi(redo.history.edit);
+  assert.deepEqual(notes(decodeMidi(file.buffer).tracks[0]), notes(result.score.tracks[0]));
+  assert.deepEqual(result.score.tracks[0].notes.slice(-2).map(n => n.start), [640,640]);
 });

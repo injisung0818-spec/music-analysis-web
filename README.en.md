@@ -134,9 +134,14 @@ Play chords or repeat notes while the song plays. All input channels use the tar
 **Recording a MIDI keyboard**
 
 1. In **내 편집본** (My edit), select an input device and target track, then move the playhead to the starting position.
-2. Choose no count-in, one bar or two bars under **카운트인** and click **녹음 시작** (Start recording). The clicks follow the time signature and BPM at the starting position. The display counts down the remaining beats. Keys pressed during the count-in are ignored. Click **녹음 중지** (Stop recording) during the count-in to cancel.
-3. Play when **녹음 중** (Recording) appears. Recording continues past the end of the song. Click **녹음 중지** to finish held notes and add the take to the piano roll. Switching or disconnecting the input device or changing the target track also ends the take on its original track.
-4. Check the selected notes’ start ticks, lengths and velocities. Click **저장** (Save) or **전체 MIDI** (Export all tracks). Timing follows tempo changes without grid snapping. Existing notes are preserved. The editor reports how many new notes it skipped because they overlapped the same pitch on the same track.
+2. Under **녹음 타이밍** (Recording timing), keep **원본 연주 타이밍** (Original timing, the default) or select **박자 정렬** (Quantize). Quantization uses the straight or triplet interval selected in the piano roll’s **격자** (Grid) menu, even when manual snapping is off.
+3. Choose no count-in, one bar or two bars under **카운트인** and click **녹음 시작** (Start recording). The clicks follow the time signature and BPM at the starting position. The display counts down the remaining beats. Keys pressed during the count-in are ignored. Click **녹음 중지** (Stop recording) during the count-in to cancel.
+4. Play when **녹음 중** (Recording) appears. Recording continues past the end of the song. Click **녹음 중지** to finish held notes and add the take to the piano roll. Switching or disconnecting the input device or changing the target track also ends the take on its original track.
+5. Check the selected notes’ start ticks, lengths and velocities. Click **저장** (Save) or **전체 MIDI** (Export all tracks).
+
+**Timing and overlaps** — The editor converts event times to ticks using the tempo map. Quantization moves only note starts to the nearest grid line, preserving tick lengths and velocities. The grid restarts at each time signature change. At the final positions, existing notes take priority over new notes of the same pitch on the same track. If two new notes overlap at the same pitch, the first one processed wins. The editor reports the number skipped. Chords and notes that meet exactly at their endpoints are allowed.
+
+**Undoing a take** — One **실행 취소** (Undo) restores the previous score, note selection, target track and playhead. **다시 실행** (Redo) restores the same recorded result even if the grid has changed. Cancelled takes and takes with no added notes leave history unchanged.
 
 Run `npm --prefix frontend ci` from the repository root, then restart the development server or rebuild. Editing and Web Audio playback run in the browser. Once the samples are installed, playback works offline without an external inference API.
 
