@@ -131,6 +131,13 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 Play chords or repeat notes while the song plays. All input channels use the target track’s instrument. Drum tracks use the GM drum map. Velocity, track volume, mute, solo and master volume apply. Switching devices or target tracks releases held notes. Playing before recording starts leaves the score unchanged.
 
+**Track volume and note velocity**
+
+- **볼륨** (Volume) adjusts the level of the entire track while preserving note velocities. MIDI exports reflect this setting in channel volume (CC7).
+- Drag **강세 ±** in the mixer to see the offset. Release to add or subtract that amount from every note on that track. The slider returns to center and the numbers show the updated velocity range. For example, adding 15 to 40 and 100 gives 55 and 115.
+- Select notes in the piano roll to see their velocity below it. **강세 혼합** (Mixed velocities) shows the minimum and maximum. **절대값** (Absolute) sets all selected notes to one value. **상대값 ±** (Relative) adds the same offset to each note. Enter a number and press Enter or release the slider to apply.
+- Results are limited to 1–127, so differences can shrink at either limit. Undo or redo a whole slider gesture in one step. Saving and exporting MIDI preserve the edited Note On velocities.
+
 **Recording a MIDI keyboard**
 
 1. In **내 편집본** (My edit), select an input device and target track, then move the playhead to the starting position.
