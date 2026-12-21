@@ -12,6 +12,7 @@ import { ExportMidi, Mixer } from "./Mixer";
 import { EditorSplit } from "./EditorSplit";
 
 type Props = {
+  input?: MIDIInput; inputMenu: ReactNode;
   volume: MasterVolumeProps;
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
   dirty: MutableRefObject<boolean>; onSaved: () => void; report: (text: string) => void;
@@ -37,7 +38,7 @@ function Field({label, value, min, max, apply, disabled, mixed}: {
     }}/></label>;
 }
 
-export function Session({project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
+export function Session({input, inputMenu, project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
   const [edit, setEdit] = useState(project.edit);
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
@@ -46,7 +47,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const [past, setPast] = useState<Score[]>([]);
   const [future, setFuture] = useState<Score[]>([]);
   const [focus, setFocus] = useState("");
-  const [target, setTarget] = useState(score.tracks[0].id);
+  const [target, setTarget] = useState(score.tracks[0]?.id ?? "");
   const [ids, select] = useState(new Set<string>());
   const [clipboard, copy] = useState<Entry[]>([]);
   const [grid, setGrid] = useState("1/16");
@@ -81,6 +82,24 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   }, []);
   useEffect(() => { player.current!.setVolume(volume.value); }, [volume.value]);
   useEffect(() => { player.current!.configure(score, map); }, [score, map]);
+  const liveTrack = score.tracks.find(track => track.id === target);
+  const audible = liveTrack && !liveTrack.muted && (liveTrack.solo || !score.tracks.some(t => t.solo));
+  const [needsAudio, setNeedsAudio] = useState(false);
+  useEffect(() => {
+    if (!input || !audible) return;
+    const engine = player.current!;
+    const context = engine.context;
+    const update = () => setNeedsAudio(context.state !== "running");
+    context.addEventListener("statechange", update);
+    update();
+    if (context.state !== "running") void context.resume().catch(() => {});
+    const detach = engine.connectInput(input, target);
+    return () => {
+      context.removeEventListener("statechange", update);
+      detach();
+    };
+  }, [input, target, audible, liveTrack?.program, readonly]);
+
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
@@ -215,7 +234,14 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
-      <Modes midi toggle={() => exit(position)}/>{menu}
+      <Modes midi toggle={() => exit(position)}/>
+      {inputMenu}
+      {input && <span className="msLive" role="status" title={liveTrack?.name}>
+        {liveTrack ? "→ " + liveTrack.name + (audible ? "" : " (음소거)") : "연주 트랙 없음"}
+      </span>}
+      {input && audible && needsAudio && <button onClick={() => void player.current!.context.resume()
+        .catch(() => report("오디오를 시작하지 못했습니다."))}>연주 소리 켜기</button>}
+      {menu}
       <div className="msGroup">
         <button aria-pressed={readonly} onClick={() => version(true)}>{project.jobId ? "자동 분석" : "가져온 원본"}</button>
         <button aria-pressed={!readonly} onClick={() => version(false)}>내 편집본</button>
@@ -239,7 +265,7 @@ export function Session({project, initialTime, menu, exit, dirty, report, onSave
             <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
             {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
             {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
-            <select aria-label="음표 추가 트랙" title="새 음표를 넣을 트랙" value={target} disabled={!!focus || readonly}
+            <select aria-label="음표 추가 트랙" title="건반 연주 및 음표 추가 트랙" value={target} disabled={!!focus || readonly}
               onChange={e => setTarget(e.target.value)}>
               {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>

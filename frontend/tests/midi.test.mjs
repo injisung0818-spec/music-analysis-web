@@ -4,6 +4,7 @@ import { writeMidi, parseMidi } from "midi-file";
 import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src/midi/model.ts";
 import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
 import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts";
+import { listenForNotes } from "../src/midi/live.ts";
 
 function midi() {
   const events = [
@@ -143,4 +144,64 @@ test("input monitoring preserves selection by ID until disconnect and stops on c
   const before = updates;
   change();
   assert.equal(updates, before);
+});
+
+function keyboard() {
+  const input = new EventTarget();
+  input.state = "connected";
+  const send = (...bytes) => input.dispatchEvent(Object.assign(new Event("midimessage"), {
+    data: new Uint8Array(bytes)
+  }));
+  return { input, send };
+}
+
+test("live chords, retrigger and note-offs are isolated by channel and pitch", () => {
+  const { input, send } = keyboard();
+  const started = [], released = [];
+  const stop = listenForNotes(input, (pitch, velocity) => {
+    const voice = started.push([pitch, velocity]);
+    return () => released.push(voice);
+  });
+  send(0x90, 60, 80);
+  send(0x90, 64, 90);
+  send(0x91, 60, 30);
+  send(0xb0, 64, 0);
+  send(0x90, 60);
+  assert.deepEqual(released, []);
+  send(0x90, 60, 120);
+  assert.deepEqual(started, [[60,80], [64,90], [60,30], [60,120]]);
+  assert.deepEqual(released, [1]);
+  send(0x91, 60, 0);
+  send(0x80, 64, 48);
+  send(0x80, 64, 0);
+  assert.deepEqual(released, [1,3,2]);
+  send(0x90, 60, 0);
+  stop();
+  assert.deepEqual(released, [1,3,2,4]);
+});
+
+test("switching, unplugging and closing release held voices and detach listeners once", () => {
+  const a = keyboard(), b = keyboard();
+  const events = [];
+  const play = pitch => {
+    events.push(pitch);
+    return () => events.push(-pitch);
+  };
+  const detach = listenForNotes(a.input, play);
+  a.send(0x90, 50, 100);
+  detach();
+  const close = listenForNotes(b.input, play);
+  a.send(0x90, 55, 100);
+  b.send(0x90, 60, 90);
+  b.send(0x92, 67, 90);
+  b.input.state = "disconnected";
+  b.input.dispatchEvent(new Event("statechange"));
+  assert.deepEqual(events, [50,-50,60,67,-60,-67]);
+  b.send(0x90, 72, 100);
+  close();
+  const exit = listenForNotes(a.input, play);
+  a.send(0x90, 70, 100);
+  exit();
+  a.send(0x90, 71, 100);
+  assert.deepEqual(events, [50,-50,60,67,-60,-67,70,-70]);
 });
