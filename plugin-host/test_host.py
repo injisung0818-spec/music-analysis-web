@@ -11,6 +11,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
 
 from discovery import Discovery, run_child
+from renderer import HEADER, validate
 from manager import Manager, ORIGINS, request
 
 
@@ -61,6 +62,51 @@ class Protocol(unittest.IsolatedAsyncioTestCase):
                 async with self.client(**args):
                     self.fail()
             self.assertEqual(error.exception.response.status_code, 403)
+
+    def test_pcm_order_size_and_generation(self):
+        previous = (1, 256)
+        for data in (HEADER.pack(1, 256, 0), HEADER.pack(1, 384, 1), b"",
+                     HEADER.pack(0, 512, 0), HEADER.pack(2, 128, 257) + bytes(257*8)):
+            with self.assertRaises(ValueError):
+                validate(data, previous)
+        self.assertEqual(validate(HEADER.pack(2, 128, 0), previous), (2, 128))
+
+    async def test_audio_grant_single_use_and_session_lifetime(self):
+        cid = "A"*32
+
+        async def scan(retry):
+            yield {"type":"complete", "items":[dict(cid=cid, name="Keys")]}
+
+        async def render(ws, discovery, selected, rate):
+            await ws.send(json.dumps([selected, rate]))
+            await ws.wait_closed()
+
+        self.manager.discovery.scan = scan
+        with self.assertRaises(InvalidStatus):
+            async with self.client(origin="null", path="/pcm"):
+                self.fail()
+        with patch("manager.stream", render):
+            async with self.client() as control, self.client(path="/pcm") as audio:
+                session = await self.pair(control)
+
+                async def command(i, kind, **extra):
+                    await control.send(json.dumps(dict(v=1, id=i, session=session, type=kind, **extra)))
+                    return json.loads(await control.recv())
+
+                await command(2, "scan")
+                for i, key, rate in [(3, "B"*32, 48000), (4, cid, 1234)]:
+                    self.assertEqual((await command(i, "ticket", cid=key, rate=rate))["type"], "denied")
+                grant = await command(5, "ticket", cid=cid, rate=48000)
+                auth = json.dumps(dict(v=1, id=1, type="pcm", ticket=grant["ticket"]))
+                await audio.send(auth)
+                self.assertEqual(json.loads(await audio.recv()), [cid, 48000])
+                async with self.client(path="/pcm") as replay:
+                    await replay.send(auth)
+                    await self.rejected(replay)
+                await command(6, "ticket", cid=cid, rate=48000)
+                await control.close()
+                await asyncio.wait_for(audio.wait_closed(), 2)
+                self.assertFalse(self.manager.tickets)
 
     async def test_pair_required_expired_and_timeout(self):
         for msg in (dict(type="list"), dict(type="pair",code="wrong")):
@@ -146,6 +192,15 @@ class Scanner(unittest.IsolatedAsyncioTestCase):
         with patch.object(paths, "check", local_only), patch("discovery.os.scandir") as scan:
             self.assertEqual(paths.candidates([self.root]), ([], 1))
             scan.assert_not_called()
+
+    async def test_recheck_identity_before_render(self):
+        cid = "A"*32
+        with patch("discovery.run_child", return_value=([dict(cid=cid,name="Keys")],None)):
+            await self.result()
+        self.assertEqual(self.discovery.resolve(cid)[1], self.binary)
+        self.binary.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.discovery.resolve(cid)
 
     async def test_changed_executable_drops_results(self):
         async def changed(command):
