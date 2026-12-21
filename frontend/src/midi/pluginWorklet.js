@@ -56,7 +56,7 @@ class PluginOutput extends AudioWorkletProcessor {
           this.total++;
           if (!pcm) {
             this.gaps++;
-            if (++this.missing === 16) this.port.postMessage({type:"failed"});
+            if (++this.missing === Math.ceil(sampleRate / (2 * this.block))) this.port.postMessage({type:"failed"});
           } else this.missing = 0;
           if (this.total % 375 === 0) this.port.postMessage({type:"stats", total:this.total, gaps:this.gaps});
         }

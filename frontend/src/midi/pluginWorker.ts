@@ -53,7 +53,9 @@ self.onmessage = ({data}) => {
     };
     port.onmessage = ({data: request}) => {
       if (request.generation !== generation || !ready || failed) return;
-      if (pending.size >= 32 || socket.readyState !== WebSocket.OPEN) return fail();
+      if (socket.readyState !== WebSocket.OPEN) return fail();
+      // Keep events for the next block when the browser requests a burst.
+      if (pending.size >= 32) return;
       pending.add(request.frame);
       socket.send(packet(generation, request.frame, queue.block(request.frame)));
     };
