@@ -19,3 +19,12 @@ export function watchInputs(access: MIDIAccess, update: (inputs: MIDIInput[]) =>
   refresh();
   return () => access.removeEventListener("statechange", refresh);
 }
+
+export type InputSelection = { inputs: MIDIInput[]; selected: string; lost: boolean };
+
+export function updateInputs(previous: InputSelection, inputs: MIDIInput[]): InputSelection {
+  if (previous.selected && !inputs.some(input => input.id === previous.selected)) {
+    return { inputs, selected: "", lost: true };
+  }
+  return { ...previous, inputs };
+}

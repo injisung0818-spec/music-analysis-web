@@ -135,3 +135,6 @@
   .msTimeRuler span:nth-child(even):not(:last-child) {display:none}
   .msRollTitle {max-width:120px}
 }
+
+.msInput {display:flex;align-items:center;gap:6px;color:var(--aqua)}
+.msInput select {width:clamp(155px,15vw,230px);color:#e5eaf1;text-overflow:ellipsis}

@@ -8,6 +8,7 @@ import { Modes, FileInput } from "./Controls";
 import { decodeMidi } from "./model";
 import { jobKey, load, recent, removeProject, type Project, type Listing } from "./storage";
 import { Session } from "./Session";
+import { useInputMenu } from "./InputMenu";
 import "./midi.css";
 
 type Props = { volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
@@ -82,7 +83,9 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
       refresh();
     } catch { setError("저장된 편집본을 삭제하지 못했습니다."); }
   }
+  const inputMenu = useInputMenu();
   const menu = <>
+    {inputMenu}
     <FolderOpen size={17} />
     <select aria-label="저장한 MIDI 열기" value={project?.id ?? ""} onChange={e => void open(e.target.value)}>
       <option disabled value="">저장한 MIDI 열기</option>
