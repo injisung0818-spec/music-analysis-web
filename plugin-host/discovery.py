@@ -129,6 +129,7 @@ class Discovery:
         self.roots = roots
         self.paths = LocalPaths()
         self.quarantine = {}
+        self.instruments = {}
 
     async def inspect(self, bundle, retry):
         try:
@@ -142,11 +143,20 @@ class Discovery:
                 self.quarantine[bundle] = stamp
                 return [], error
             self.quarantine.pop(bundle, None)
+            for item in items:
+                self.instruments[item["cid"]] = (bundle, binary, stamp)
             return items, None
         except (OSError, ValueError, plistlib.InvalidFileException, OverflowError, ExpatError, RecursionError):
             return [], "invalid"
 
+    def resolve(self, cid):
+        bundle, binary, stamp = self.instruments[cid]
+        if identity(self.paths, bundle) != (binary, stamp):
+            raise ValueError("changed")
+        return bundle, binary, stamp
+
     async def scan(self, retry=False):
+        self.instruments.clear()
         bundles, skipped = await asyncio.to_thread(self.paths.candidates, self.roots)
         state = {"done": 0, "total": len(bundles), "skipped": skipped}
         yield {"type": "progress", **state}
@@ -163,5 +173,7 @@ class Discovery:
             yield {"type": "progress", **state, "error": error,
                    "candidate": bundle.name[:128] if error else None}
         # Never silently choose between installations advertising the same ID.
+        for cid in duplicates:
+            self.instruments.pop(cid, None)
         result = [item for cid, item in classes.items() if cid not in duplicates]
         yield {"type": "complete", **state, "duplicates": len(duplicates), "items": result}

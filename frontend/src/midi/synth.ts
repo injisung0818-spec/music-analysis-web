@@ -1,3 +1,5 @@
+import { PluginRoute, type RouteState, type Ticket } from "./pluginRoute";
+import { aheadBlocks, blockSize, timelineEvents } from "./pluginEvents";
 import { countIn } from "./recording.ts";
 import { listenForNotes } from "./live.ts";
 import { durationTicks, endOf, initialProgram, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
@@ -19,13 +21,14 @@ type Preview = {
 };
 type Voice = { drums: boolean; bends: Point[]; pitch: number; level: number; program: number };
 type Lane = {
+  channel:number;
   id: string;
   notes: Note[]; cursor: number; preload: number; drums: boolean;
   program: Point[]; bends: Point[]; volume: Point[];
 };
 
 function laneFor(track: Track, map: TimeMap): Lane {
-  const lane: Lane = {id: track.id, notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
+  const lane: Lane = {channel:track.channel, id: track.id, notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
     program: [], bends: [], volume: []};
   let rpnMSB = 127, rpnLSB = 127, range = 2;
   for (const {event, tick} of performanceEvents(track)) {
@@ -102,6 +105,12 @@ export class Player {
   private recording = false;
   private midiDuration = 0;
   private paused = 0;
+  private plugins = new Map<string, {
+    route:PluginRoute; first:number; report:(state:RouteState)=>void;
+  }>();
+  private externalKeys = new Set<{
+    target:string; pitch:number; velocity:number; release:(velocity:number)=>void;
+  }>();
   private lanes: Lane[] = [];
   private map!: TimeMap;
   private original?: AudioBuffer;
@@ -149,6 +158,12 @@ export class Player {
     this.lanes = score.tracks
       .filter(t => !t.muted && (!solo || t.solo))
       .map(t => laneFor(t, map));
+    for (const [id, {route}] of this.plugins) {
+      const track = score.tracks.find(t => t.id === id);
+      if (track?.plugin?.cid !== route.state.cid || track.events.some(e => e.event.type === "pitchBend") ||
+          track.notes.some(n => n.bends.length)) this.disablePlugin(id, false, false);
+      else this.pluginVolume(id, route);
+    }
     for (const [gate, target] of this.held) {
       const lane = this.lanes.find(item => item.id === target);
       gate.gain.setTargetAtTime(lane ? volumeAt(lane, this.time) : 0, this.context.currentTime, .01);
@@ -216,32 +231,111 @@ export class Player {
     }
   }
 
+  private pluginVolume(id:string, route:PluginRoute) {
+    const lane = this.lanes.find(item => item.id === id);
+    const gain = route.gain.gain;
+    gain.cancelScheduledValues(0);
+    const time = this.time;
+    gain.setValueAtTime(lane ? volumeAt(lane, time) : 0, this.context.currentTime);
+    if (lane && this.timer) {
+      for (const point of lane.volume) {
+        if (point.time > time) gain.setValueAtTime(point.value, this.origin + point.time);
+      }
+    }
+  }
+
+  enablePlugin(track:Track, ticket:Ticket, report:(state:RouteState)=>void) {
+    const id = track.id;
+    if (!track.plugin || this.plugins.has(id)) return;
+    const route = new PluginRoute(this.context, track.plugin.cid, state => {
+      const entry = this.plugins.get(id);
+      if (entry?.route !== route) return;
+      if (state.phase === "failed") return this.disablePlugin(id, true);
+      if (!state.total) {
+        // Already scheduled built-in notes keep their original release.
+        entry.first = this.lanes.find(l => l.id === id)?.cursor ?? 0;
+        this.pluginVolume(id, route);
+      }
+      report(state);
+    });
+    this.plugins.set(id, {route, first:0, report});
+    report(route.state);
+    route.gain.connect(this.bus);
+    void route.open(ticket);
+  }
+
+  disablePlugin(id:string, failed = false, recover = true) {
+    const entry = this.plugins.get(id);
+    if (!entry) return;
+    this.plugins.delete(id);
+    entry.route.close();
+    entry.report({...entry.route.state, phase:failed ? "failed" : "idle"});
+    const lane = this.lanes.find(l => l.id === id);
+    for (const key of this.externalKeys) {
+      if (key.target !== id) continue;
+      this.externalKeys.delete(key);
+      key.release = this.builtinLive(id, key.pitch, key.velocity);
+    }
+    if (recover && this.timer && lane && entry.route.state.phase === "active") {
+      lane.cursor = entry.first;
+      this.pump();
+    }
+  }
+
+  disconnectPlugins() {
+    for (const id of this.plugins.keys()) this.disablePlugin(id, true);
+  }
+
+  private get lead() {
+    let seconds = 0;
+    for (const {route} of this.plugins.values()) {
+      if (route.state.phase === "active") seconds = Math.max(seconds,
+        ((aheadBlocks + 2) * blockSize + route.state.latency) / this.context.sampleRate + .012);
+    }
+    return seconds;
+  }
+
   connectInput(input: MIDIInput, target: string) {
     this.detachInput?.();
     const detach = listenForNotes(input, (pitch, velocity) => {
-      // Configured lanes already exclude muted and non-solo tracks.
-      const lane = this.lanes.find(item => item.id === target);
-      const time = this.time;
-      if (!lane || this.context.state !== "running") return () => {};
-      const gate = this.context.createGain();
-      gate.gain.value = volumeAt(lane, time);
-      gate.connect(this.bus);
-      const voice = { drums: lane.drums, bends: [], program: programAt(lane, time),
-        pitch, level: velocity / 127 };
-      const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, undefined, gate);
-      if (!source) { gate.disconnect(); return () => {}; }
-      this.held.set(gate, target);
-      return () => {
-        if (!this.held.delete(gate)) return;
-        const now = this.context.currentTime;
-        gate.gain.setTargetAtTime(0, now, .005);
-        source.stop(now + .03);
+      const lane = this.lanes.find(l => l.id === target);
+      const route = this.plugins.get(target)?.route;
+      if (!lane || route?.state.phase !== "active" || this.context.state !== "running")
+        return this.builtinLive(target, pitch, velocity);
+      const note = {id:route.nextId(), channel:lane.channel, pitch, velocity, live:true, frame:0};
+      route.key({...note, on:true});
+      const key = {target, pitch, velocity, release:(value:number) => route.key({...note, on:false, velocity:value})};
+      this.externalKeys.add(key);
+      return (_, value) => {
+        this.externalKeys.delete(key);
+        key.release(value);
       };
     });
     this.detachInput = detach;
     return () => {
       detach();
       if (this.detachInput === detach) this.detachInput = undefined;
+    };
+  }
+
+  private builtinLive(target:string, pitch:number, velocity:number) {
+    // Configured lanes already exclude muted and non-solo tracks.
+    const lane = this.lanes.find(item => item.id === target);
+    const time = this.time;
+    if (!lane || this.context.state !== "running") return () => {};
+    const gate = this.context.createGain();
+    gate.gain.value = volumeAt(lane, time);
+    gate.connect(this.bus);
+    const voice = { drums: lane.drums, bends: [], program: programAt(lane, time),
+      pitch, level: velocity / 127 };
+    const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, undefined, gate);
+    if (!source) { gate.disconnect(); return () => {}; }
+    this.held.set(gate, target);
+    return () => {
+      if (!this.held.delete(gate)) return;
+      const now = this.context.currentTime;
+      gate.gain.setTargetAtTime(0, now, .005);
+      source.stop(now + .03);
     };
   }
 
@@ -354,6 +448,13 @@ export class Player {
         const end = this.map.seconds(endOf(note));
         if (end <= now || (lane.drums && start < now - .05)) continue;
         const from = Math.max(now, start);
+        const route = this.plugins.get(lane.id)?.route;
+        if (route?.state.phase === "active") {
+          const key = {id:route.nextId(), pitch:note.pitch, velocity:note.velocity, channel:lane.channel, live:false};
+          for (const event of timelineEvents(key, this.context.sampleRate, route.state.latency,
+            this.origin + from, this.origin + end)) route.key(event);
+          continue;
+        }
         const level = volumeAt(lane, from) * note.velocity / 127;
         const voice = { drums: lane.drums, bends: lane.bends, pitch: note.pitch, level, program: programAt(lane, start) };
         this.sound(voice, start, from, end, this.origin + from);
@@ -389,7 +490,7 @@ export class Player {
     this.recording = true;
     for (const lane of this.lanes) lane.cursor = lane.preload = 0;
     const { beats, interval } = countIn(this.map, position, bars);
-    const first = this.context.currentTime + (beats ? .024 : 0);
+    const first = this.context.currentTime + Math.max(this.lead, beats ? .024 : 0);
     for (let i = 0; i < beats; i++) {
       const at = first + i * interval;
       const click = this.context.createOscillator();
@@ -417,7 +518,7 @@ export class Player {
     };
   }
 
-  private begin(position: number, at = this.context.currentTime + .024) {
+  private begin(position: number, at = this.context.currentTime + Math.max(.024, this.lead)) {
     this.origin = at - position;
     if (this.original && position < this.original.duration) {
       const source = this.context.createBufferSource();
@@ -426,6 +527,7 @@ export class Player {
       this.schedule(source, this.origin + position, this.origin + this.original.duration, position);
     }
     this.timer = window.setInterval(this.pump, 30);
+    for (const [id, {route}] of this.plugins) this.pluginVolume(id, route);
     this.pump();
   }
 
@@ -436,6 +538,11 @@ export class Player {
     clearInterval(this.timer);
     this.timer = 0;
     this.paused = position;
+    for (const [id, entry] of this.plugins) {
+      entry.first = 0;
+      entry.route.reset();
+      this.pluginVolume(id, entry.route);
+    }
     for (const source of this.sources) { source.stop(); source.disconnect(); }
     this.sources.clear();
   }
@@ -446,6 +553,8 @@ export class Player {
     this.liveSources.clear();
     this.stopPreview();
     this.pause(0);
+    for (const {route} of this.plugins.values()) route.close();
+    this.plugins.clear();
     this.lanes = [];
     this.samples.close();
     void this.context.close();

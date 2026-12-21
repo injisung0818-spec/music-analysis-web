@@ -125,9 +125,9 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 ### MIDI mode and piano roll
 
-**Local instrument selection on Apple Silicon Macs**
+**Local instrument playback on Apple Silicon Macs**
 
-You can discover VST3 instruments and save one choice per track. **Playback still uses built-in Web Audio sounds.** AU, Windows and Linux are unsupported. Native instrument playback is reserved for #44. [Host setup and limitations](plugin-host/README.md) · [Design and validation plan (Korean)](docs/vst3-au-host-research.md)
+In Chrome, play a VST3 instrument from the keyboard and piano roll together. This experimental feature may introduce latency and dropouts depending on the output device and system load. AU, Windows and Linux are unsupported. [Host setup and limitations](plugin-host/README.md) · [Design and validation plan (Korean)](docs/vst3-au-host-research.md)
 
 1. Install the Xcode Command Line Tools, Git, Python 3.11 and frontend dependencies. From the project root, run these commands in separate terminals. The first build downloads the pinned VST SDK 3.8.1 build 84 and Python dependency.
 
@@ -144,6 +144,8 @@ You can discover VST3 instruments and save one choice per track. **Playback stil
 2. This allows only `/Library/Audio/Plug-Ins/VST3`. Substitute `--allow user` for `~/Library/Audio/Plug-Ins/VST3` or supply both flags. Scanning runs installed code in separate processes without a filesystem or network sandbox. Approve only folders containing trusted instruments.
 3. In the [local UI](http://127.0.0.1:18334), open **MIDI 모드 → 가상악기**, enter the one-time code displayed in the terminal within two minutes and click **연결 → 악기 검색** (Connect → Scan). Use **검색 취소** to cancel or **격리 항목 재시도** to retry items quarantined after a crash or timeout during this manager run.
 4. Open a MIDI file, select instruments in the mixer and click **저장** (Save). Class IDs distinguish identical names. Reopen at the same origin and port to access the same browser storage. Missing instruments or a lost connection preserve the assignment and built-in playback. Standard MIDI exports omit plug-in assignments. Stop the manager with Ctrl+C.
+5. Click **활성화** (Activate) in the mixer. **VST3 출력** indicates that keyboard and timeline events share that instrument. Hover over the status to check reported instrument latency and missed blocks. Click **비활성화** (Deactivate) to return to built-in sounds.
+6. Built-in sounds remain in use during startup and on tracks with pitch bends. Renderer failure restores that track, while a manager disconnect restores all external tracks. Scan and activate again after reopening or reconnecting. Plug-in editors, preset storage and multiple outputs are unsupported.
 
 **USB MIDI keyboard setup** — Open the app in Chrome over HTTPS or localhost. In MIDI mode, click **MIDI 입력 검색** (Search MIDI inputs), allow MIDI access, then choose your keyboard under **MIDI 입력 선택** (Select MIDI input). The list updates automatically. Select the keyboard again after unplugging it or leaving MIDI mode. If you denied access, allow MIDI in site settings and click **MIDI 재시도** (Retry MIDI). File editing works without permission or a device.
 

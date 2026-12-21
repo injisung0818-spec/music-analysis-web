@@ -1,5 +1,7 @@
 import type { MasterVolumeProps } from "../MasterVolume";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
+import { PluginCatalog, PluginPlayback } from "./PluginHost";
+import type { RouteState } from "./pluginRoute";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
@@ -69,6 +71,17 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const [position, setPosition] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
   const player = useRef<Player>();
+  const {phase, ticket} = useContext(PluginCatalog);
+  const [states, setStates] = useState<Record<string, RouteState>>({});
+  useEffect(() => {
+    if (phase === "offline") player.current?.disconnectPlugins();
+  }, [phase]);
+  function togglePlugin(track:Track) {
+    const status = states[track.id]?.phase;
+    if (status === "active" || status === "loading") player.current?.disablePlugin(track.id);
+    else if (ticket) player.current?.enablePlugin(track, ticket, state =>
+      setStates(prev => ({...prev, [track.id]:state})));
+  }
   const [previewId, setPreviewId] = useState("");
   const selected = useMemo(() => entries(score, ids), [score, ids]);
   const map = useMemo(() => timeMap(score.ppq, score.meta), [score.ppq, score.meta]);
@@ -351,10 +364,12 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
       <EditorSplit arrangement={
+        <PluginPlayback.Provider value={{states, toggle:togglePlugin}}>
         <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
           choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
           adjustVelocity={(track, delta) => applyVelocity({track:track.id}, "relative", delta)}
           update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)}, undefined, patch.volume !== undefined)}/>
+        </PluginPlayback.Provider>
       }>
         <section className="msMain" aria-label="피아노 롤">
           <div className="msBar msTools">

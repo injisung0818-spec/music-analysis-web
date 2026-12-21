@@ -3,9 +3,15 @@ import { Plug, X } from "lucide-react";
 import { offline, receive, type Catalog, type Plugin } from "./plugins";
 import type { Track } from "./model";
 
-export const PluginCatalog = createContext<Catalog>(offline);
+import type { RouteState, Ticket } from "./pluginRoute";
+
+export const PluginCatalog = createContext<Catalog & {ticket?:Ticket}>(offline);
+export const PluginPlayback = createContext<{
+  states:Record<string, RouteState>; toggle:(track:Track)=>void;
+}>({states:{}, toggle:()=>{}});
 const local = ["http://localhost:8282", "http://127.0.0.1:8282", "http://127.0.0.1:18334"].includes(location.origin);
-type Connection = { socket: WebSocket; token: string; id: number; state: Catalog };
+type Connection = { socket: WebSocket; token: string; id: number; state: Catalog; pcm:boolean;
+  grants: Map<number, (ticket?:string)=>void> };
 
 export function usePluginHost() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -19,6 +25,7 @@ export function usePluginHost() {
     const conn = current.current;
     current.current = undefined;
     if (conn) {
+      conn.grants.forEach(finish => finish());
       conn.token = "";
       conn.socket.close();
     }
@@ -39,7 +46,7 @@ export function usePluginHost() {
       setCatalog({...offline, message:"브라우저에서 로컬 연결을 허용하지 않았습니다."});
       return;
     }
-    const conn: Connection = {socket, token:"", id:1, state:offline};
+    const conn: Connection = {socket, token:"", id:1, state:offline, pcm:false, grants:new Map()};
     current.current = conn;
     const deadline = window.setTimeout(() => socket.close(), 10000);
     socket.onopen = () => {
@@ -56,8 +63,14 @@ export function usePluginHost() {
             || typeof msg.session !== "string" || !msg.session) throw Error();
           window.clearTimeout(deadline);
           conn.token = msg.session;
+          conn.pcm = msg.pcm === 1;
           setCatalog({...offline, phase:"ready", message:"연결됨 · 허용한 폴더에서 악기를 검색하세요."});
         } else {
+          const grant = conn.grants.get(msg.id);
+          if (grant) {
+            grant(msg.v === 1 && msg.type === "ticket" ? msg.ticket : undefined);
+            return;
+          }
           if (msg.id !== conn.id) return;
           conn.state = receive(conn.state, conn.id, msg);
           setCatalog(conn.state);
@@ -73,6 +86,7 @@ export function usePluginHost() {
       current.current = undefined;
       const message = e.code === 1008 ? "인증 거부 · 코드와 유효 시간을 확인하세요." :
         conn.token ? "연결 끊김 · 기본 음색으로 재생 중" : "연결 실패 · 관리자 실행 여부와 승인된 주소를 확인하세요.";
+      conn.grants.forEach(finish => finish());
       conn.token = "";
       setCatalog({...offline, message});
     };
@@ -93,8 +107,8 @@ export function usePluginHost() {
       onClose={() => { if (input.current) input.current.value = ""; }}>
       <button className="msHostClose" aria-label="관리자 닫기" onClick={() => dialog.current?.close()}><X/></button>
       <h2>로컬 가상악기</h2>
-      <p>macOS Apple Silicon · VST3 검색 및 선택</p>
-      <p>AU와 Windows·Linux는 미지원입니다. 선택한 악기는 편집본에 저장되며 현재는 기본 음색으로 재생합니다.</p>
+      <p>macOS Apple Silicon · VST3 검색 및 재생</p>
+      <p>AU와 Windows·Linux는 미지원입니다. 믹서에서 악기를 선택하고 활성화하세요. 선택만 저장되며 연결을 다시 맺으면 직접 활성화해야 합니다.</p>
       <strong role="status">{catalog.message}</strong>
       {!local ? <p>승인된 로컬 UI 주소로 열어 주세요.</p> :
         connected ? <>
@@ -117,25 +131,49 @@ export function usePluginHost() {
         </>}
     </dialog>
   </>;
-  return {catalog, controls};
+  const ticket: Ticket = (cid, rate) => new Promise((resolve, reject) => {
+    const conn = current.current;
+    if (!conn?.pcm || !conn.token || conn.socket.readyState !== WebSocket.OPEN) return reject();
+    const id = ++conn.id;
+    const timeout = window.setTimeout(() => conn.grants.get(id)?.(), 5000);
+    conn.grants.set(id, value => {
+      clearTimeout(timeout);
+      conn.grants.delete(id);
+      if (typeof value === "string" && value) resolve(value);
+      else reject();
+    });
+    conn.socket.send(JSON.stringify({v:1, id, session:conn.token, type:"ticket", cid, rate}));
+  });
+  return {catalog:{...catalog, ticket:catalog.phase === "complete" && current.current?.pcm ? ticket : undefined}, controls};
 }
 
 export function PluginChoice({track, disabled, choose}: {
   track: Track; disabled: boolean; choose: (plugin?: Plugin) => void;
 }) {
-  const {items, phase} = useContext(PluginCatalog);
+  const {states, toggle} = useContext(PluginPlayback);
+  const {items, phase, ticket} = useContext(PluginCatalog);
   const selected = track.plugin;
+  const state = selected && states[track.id]?.cid === selected.cid ? states[track.id] : undefined;
+  const active = state?.phase === "active";
+  const enabled = active || state?.phase === "loading";
+  const label = enabled ? "비활성화" : "활성화";
+  const bends = selected && (track.events.some(e => e.event.type === "pitchBend") ||
+    track.notes.some(note => note.bends.length));
   const unavailable = selected && !items.some(item => item.cid === selected.cid);
   const reason = phase === "complete" ? "누락" : phase === "offline" ? "연결 끊김" : "미확인";
   return <div className="msPlugin">
     <select aria-label={track.name+" 가상악기"} value={selected?.cid ?? ""}
       disabled={disabled || (!selected && !items.length)}
-      title={selected ? selected.name+" · "+selected.cid+" · 기본 음색으로 재생 중" : "가상악기 관리자에서 먼저 검색하세요."}
+      title={selected ? selected.name+" · "+selected.cid : "가상악기 관리자에서 먼저 검색하세요."}
       onChange={e => choose(items.find(item => item.cid === e.target.value))}>
       <option value="">가상악기 없음</option>
       {unavailable && <option value={selected.cid} disabled>{reason} · {selected.name}</option>}
       {items.map(item => <option key={item.cid} value={item.cid}>{item.name} · {item.cid}</option>)}
     </select>
-    <span>기본 음색 재생 중</span>
+    <span title={active ? `악기 지연 ${state.latency} 프레임 · 누락 ${state.gaps}/${state.total} 블록` : undefined}>
+      {bends ? "피치 벤드 · 기본" : active ? "VST3 출력" : enabled ? "준비 중 · 기본" : state?.phase === "failed" ? "오류 · 기본 음색" : "기본 음색"}
+    </span>
+    {selected && <button disabled={disabled || (!enabled && (!ticket || unavailable || !!bends))}
+      aria-label={track.name+" 가상악기 "+label} onClick={() => toggle(track)}>{label}</button>}
   </div>;
 }

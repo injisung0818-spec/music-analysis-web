@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { PluginEvents, packet, timelineEvents } from "../src/midi/pluginEvents.ts";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { writeMidi, parseMidi } from "midi-file";
 import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src/midi/model.ts";
@@ -452,4 +455,86 @@ test("track plugin choice retains only display identity and never modifies GM ex
   assert.equal(decodeMidi(encodeMidi(restored).buffer).tracks[0].plugin, undefined);
   const history = commitEdit({edit:original, past:[], future:[]}, edited, false);
   assert.equal(travelEdit(history, true).history.edit, original);
+});
+
+
+const key = {id:1, pitch:60, velocity:97, channel:2, live:false};
+test("plugin endpoints cross a tempo change and compensate instrument latency", () => {
+  const score = midi(), map = timeMap(score.ppq, score.meta);
+  const events = timelineEvents(key, 48000, 48, 1+map.seconds(240), 1+map.seconds(960));
+  assert.deepEqual(events.map(e=>e.frame), [59952,107952]);
+  const queue = new PluginEvents();
+  events.forEach(e => queue.push(e));
+  assert.deepEqual(queue.block(59776), []);
+  const first = queue.block(59904);
+  assert.deepEqual(first, [{...key, on:true, frame:48}]);
+  const view = new DataView(packet(3,59904,first));
+  assert.equal(view.getUint32(0,true),3);
+  assert.equal(view.getBigUint64(4,true),59904n);
+  assert.deepEqual([...new Uint8Array(view.buffer,16)], [48,0,2,60,97,1,60,1]);
+  assert.equal(queue.block(107904)[0].frame,48);
+});
+
+test("seek drops future piano notes and retains overlapping live keys through unplug", () => {
+  const q = new PluginEvents();
+  const live = {...key, live:true, id:2, frame:0, on:true};
+  q.push({...key,on:true,frame:1});
+  q.push({...key,id:3,on:true,frame:2,pitch:64});
+  q.push({...key,id:4,on:true,frame:800,pitch:67});
+  assert.equal(q.block(0).length,2);
+  q.push(live);
+  assert.deepEqual(q.block(128),[]);
+  q.resetTimeline();
+  assert.deepEqual(q.block(256).map(e=>[e.pitch,e.on]),[[64,false]]);
+  assert.deepEqual(q.block(768),[]);
+  q.push({...live,on:false,velocity:0});
+  assert.deepEqual(q.block(896).map(e=>[e.pitch,e.on,e.id]),[[60,false,1]]);
+});
+
+test("plugin voices separate channels and order a retrigger before a distant release", () => {
+  const q = new PluginEvents();
+  q.push({...key,on:true,frame:1});
+  q.push({...key,id:2,channel:3,on:true,frame:1});
+  q.push({...key,id:2,channel:3,on:false,frame:900});
+  q.push({...key,id:3,on:true,frame:130});
+  q.push({...key,on:false,frame:130});
+  assert.equal(q.block(0).length,2);
+  assert.deepEqual(q.block(128).map(e=>[e.id,e.on,e.frame]),[[1,false,2],[3,true,2]]);
+  assert.equal(q.block(896)[0].channel,3);
+});
+
+test("Worklet rejects stale PCM, tolerates a short gap and reports sustained starvation", () => {
+  const messages = [];
+  let Output;
+  const clock = {
+    currentFrame:0, sampleRate:48000,
+    AudioWorkletProcessor:class {port = {postMessage:m=>messages.push(m.type)}},
+    registerProcessor:(_, ctor)=>{ Output = ctor; },
+  };
+  runInNewContext(readFileSync(new URL("../src/midi/pluginWorklet.js",import.meta.url),"utf8"),clock);
+  const node = new Output({processorOptions:{block:128,ahead:1}});
+  const channel = {postMessage(){},close(){}};
+  node.port.onmessage({data:channel});
+  function process() {
+    const output = [new Float32Array(128),new Float32Array(128)];
+    node.process([], [output]);
+    clock.currentFrame += 128;
+    return output[0][0];
+  }
+  const pcm = new ArrayBuffer(1036);
+  new Float32Array(pcm,12).fill(.5);
+  process();
+  channel.onmessage({data:{generation:1,frame:128,pcm}});
+  assert.equal(process(),.5);
+  node.port.onmessage({data:{generation:2}});
+  channel.onmessage({data:{generation:2}});
+  process();
+  channel.onmessage({data:{generation:1,frame:384,pcm}});
+  assert.equal(process(),0);
+  for (let i=0; i<20; i++) process();
+  assert.deepEqual(messages,["active"]);
+  channel.onmessage({data:{generation:2,frame:clock.currentFrame,pcm}});
+  assert.equal(process(),.5);
+  for (let i=0; i<188; i++) process();
+  assert.deepEqual(messages,["active","failed"]);
 });
