@@ -32,3 +32,58 @@
 2. Apple 프레임워크 사용에는 [Xcode 및 Apple SDK 계약](https://www.apple.com/legal/sla/docs/xcode.pdf)의 macOS SDK 사용·배포 조항을 확인한다. Apple 브랜드의 macOS 환경에서 빌드하고 SDK 자체를 동봉하지 않는다. 외부 배포는 [Developer ID 서명과 공증](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)을 검증한다. App Store 배포는 별도 검토 대상이다.
 3. [JUCE 라이선스](https://github.com/juce-framework/JUCE/blob/master/LICENSE.md)는 AGPLv3 또는 JUCE 상용 라이선스 선택을 요구한다. 이 저장소의 [PolyForm Noncommercial 1.0.0](../LICENSE)과 [배포 고지](../TERMS.md)를 유지하면서 결합물과 소스 제공 의무를 충족할 수 있는지 확인되지 않았다. 비상업적 사용이나 프로세스 분리만으로 의무가 해소된다고 가정하지 않는다.
 4. SDK 사용 허가는 개별 악기·프리셋·샘플의 재배포 허가와 별개다. 사용자가 직접 설치하고 허가받은 악기만 연결하며 바이너리, 라이선스 파일, 사용자 음원은 저장소와 배포물에 넣지 않는다. 실제 배포 시 채택한 버전별 고지와 권리 검토 결과를 남긴다.
+
+## 3. 프로젝트 연결 지점
+
+| 현재 코드에서 확인한 동작 | 설계에 미치는 영향 |
+|---|---|
+| [실행 스크립트](../start.command)는 기본적으로 로컬 프런트엔드 8282와 백엔드 8000을 사용한다. [Vite](../frontend/vite.config.ts)는 `/api`를 프록시한다. | 호스트는 사용자가 별도 설치하고 명시적으로 시작한다. 호스트 없이도 편집기가 열린다. |
+| [FastAPI](../backend/app/main.py)는 자체 작업 큐를 실행할 수 있다. 하이브리드 모드에서는 [Go 서버](../backend/go/main.go)가 Python 워커를 시작하고 [작업 큐](../backend/go/jobs.go)가 내부 처리 요청을 보낸다. | 플러그인 스캔·렌더링을 분석 큐와 워커 소켓에 넣지 않는다. 두 백엔드에서 같은 브라우저 연결 방식을 쓴다. [기존 라우트](../backend/go/routes.go) 변경은 전제하지 않는다. |
+| [Session](../frontend/src/midi/Session.tsx)이 프로젝트별 Player와 선택 트랙을 관리하고 [Mixer](../frontend/src/midi/Mixer.tsx)가 음색과 볼륨을 바꾼다. | 플러그인 할당은 트랙별 선택 사항이다. 기존 GM 프로그램·드럼 키트와 원본/편집본은 보존한다. |
+| [Player](../frontend/src/midi/synth.ts)의 `configure`가 음소거·솔로를 걸러내고 `pump`가 약 30 ms마다 140 ms 앞까지 예약한다. 일반 재생의 시작 여유는 24 ms다. | 이 값들은 브라우저의 예약 설정이다. 플러그인 왕복 지연이나 보장된 마감 시간이 아니다. |
+| [live.ts](../frontend/src/midi/live.ts)는 입력 채널·음높이별로 발음을 관리한다. [recording.ts](../frontend/src/midi/recording.ts)는 입력 시각을 틱으로 변환한다. | 소리 출력 경로만 분기한다. 녹음 원본, 정렬, 실행 취소와 [표준 MIDI 내보내기](../frontend/src/midi/model.ts)에 호스트 지연을 더하지 않는다. |
+
+### 연결 후보
+
+| 방식 | 이점 | 비용 및 판단 |
+|---|---|---|
+| 브라우저에서 루프백 WebSocket으로 직접 연결 | 기존 UI와 두 백엔드에 공통으로 적용할 수 있고 제어·이벤트·바이너리 반환이 가능하다. | 인증과 버퍼 상한을 직접 관리한다. 로컬 전용 시제품에 채택한다. |
+| Go 또는 FastAPI가 브라우저 연결을 받아 로컬 IPC로 중계 | 포트와 프로세스 관리를 한곳에 둘 수 있다. | 두 진입점의 수명·권한 처리, 추가 복사와 장애 전파를 검증해야 한다. 원격 서버가 사용자 컴퓨터의 악기를 찾을 수도 없다. 보류한다. |
+| [Chrome 확장 Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) | 허용 확장과 네이티브 앱을 등록해 호출자를 좁힐 수 있다. | 확장 배포와 OS별 등록이 필요하고 JSON 메시지 중계는 지속적인 PCM 반환에 불리하다. 관리형 설치의 제어 경로 후보로 남긴다. |
+| 데스크톱 앱에 UI와 호스트 내장 | 로컬 IPC와 오디오 장치를 앱에서 통제한다. | 현재 브라우저 실행·업데이트 절차가 달라진다. 루프백 방식이 성능 기준을 넘지 못할 때 재검토한다. |
+
+### 권장 데이터 흐름
+
+```text
+Web MIDI ──┬─→ capture → TimeMap → 기존 녹음·편집 이력
+           └─→ connectInput ─┐
+Score → TimeMap → pump ──────┴─→ 트랙별 출력 선택
+                                 ├─ 기본 → SampleBank / 합성기 ─────────┐
+                                 └─ 외부 → 브라우저 Worker → 로컬 관리자 │
+                                                     ↓ 로컬 IPC         │
+                                          분리된 악기 렌더 프로세스      │
+                                                     ↓ PCM              │
+                        관리자 → Worker → AudioWorklet → 트랙 Gain ─────┤
+                                                                      ↓
+비교 음원 → reference ────────────────────────→ 컴프레서 ← Player.bus
+                                                  ↓
+                                           master → 출력 장치
+```
+
+관리자는 인증·목록·자식 프로세스 수명만 담당한다. 스캐너와 렌더러는 별개로 실행한다. 초기에는 외부 악기 한 트랙, 이벤트 입력 한 버스, 스테레오 출력 한 쌍만 지원한다. 이후에는 트랙별 인스턴스와 실패 범위를 분리한다. 검증되지 않은 플러그인 코드는 관리자와 분석 프로세스에서 로드하지 않는다.
+
+### 이벤트와 시간 기준
+
+1. 연결 때 프로토콜 버전, 지원 형식, AudioContext 표본율, 채널 수, 처리 블록 크기를 협상한다. 선택된 클래스의 인스턴스 생성과 버스·표본율 설정, 무음 블록 시험이 성공해야 `ready`를 보낸다. 그 전에는 기본 음색을 사용한다.
+2. 메시지에는 세션, 트랙, 출처(live 또는 timeline), 재생 세대, 순번, 음표 ID, 채널, 음높이, 강세, 목표 프레임을 담는다. 같은 프레임의 재타건은 Off를 먼저 처리한다. 건반은 입력 채널과 키로 짝을 찾고 악기에는 대상 트랙 채널을 전달한다. 실제 입력의 Velocity 0은 Off로 해석한다. 건반 이벤트는 가장 이른 미처리 블록에 넣는다.
+3. 피아노 롤은 `round((Player.origin + map.seconds(tick)) × sampleRate)`로 시작과 끝을 각각 구한다. 템포 전환을 가로지르는 길이도 끝 틱을 따로 변환한다. 현재 `pump`는 Web Audio 소스에 길이를 바로 지정하므로 외부 경로에는 **미래 Off를 보관하는 큐**가 필요하다. 멀리 있는 Off가 직후 On을 막지 않게 프레임순으로 꺼낸다. 탐색 시 이미 울리던 지속음은 남은 길이로 다시 시작하고 지난 드럼 타격은 건너뛴다.
+4. VST3는 [블록 내 sampleOffset](https://steinbergmedia.github.io/vst3_doc/vstsdk/vsteventshelper_8h.html)과 [NoteOnEvent](https://steinbergmedia.github.io/vst3_doc/vstinterfaces/structSteinberg_1_1Vst_1_1NoteOnEvent.html)를 사용해 강세를 127로 나눈다. AU는 [scheduleMIDIEventBlock](https://developer.apple.com/documentation/audiotoolbox/auaudiounit/schedulemidieventblock)에 렌더 표본 시각과 MIDI 바이트를 전달한다. 오디오 처리 구간에서 소켓 대기·파일 접근·동적 할당을 피한다.
+5. 음표 강세는 악기에 한 번만 전달한다. CC7과 트랙 볼륨은 기존 `volumeAt`을 외부 트랙 Gain에 한 번 적용하고 CC7을 악기에 중복 전송하지 않는다. 음소거·솔로, 비교 음원, 전체 볼륨은 기존 경로를 따른다. 기존 음색 미리듣기는 기본 악기에 한정한다. 프로그램 변경으로 외부 프리셋을 바꾸지 않는다. 피치 벤드 등 미지원 표현이 있는 트랙은 경고와 함께 기본 경로를 유지한다.
+6. 곡 일시정지·탐색·재예약은 timeline 세대만 바꾸고 건반 입력은 유지한다. 물리 건반과 악보의 동일 음이 겹치면 출처별 ID로 관리하고 개별 해제가 불가능한 악기는 채널·키별 마지막 해제에서 Off를 보낸다. 입력 장치 변경은 live만 정리한다. 음소거·악기 교체·편집기 종료 시 해당 출력 전체를 정리한다. 녹음 카운트인은 기존 클릭 경로에 남긴다.
+
+### 오디오 반환과 지연 예산
+
+- **브라우저 반환을 우선 시험한다.** [WebSocket](https://websockets.spec.whatwg.org/) 제어 연결과 별도의 인증된 PCM 연결을 사용한다. Worker가 세대·첫 프레임·프레임 수·표본율이 붙은 Float32 스테레오 블록을 받아 재사용 가능한 버퍼로 [AudioWorklet](https://www.w3.org/TR/webaudio/#AudioWorklet)에 전달한다. 렌더러는 브라우저가 요청한 프레임 구간만 채운다. Worklet은 실제 출력 배열 길이만큼 소비한다. 버퍼가 비면 무음을 내고 늦은 블록은 버린다. 큐가 차면 추가 요청을 멈춘다. 처리 블록과 브라우저 출력 단위가 같다고 가정하지 않는다.
+- 네이티브 장치 직접 출력은 PCM 반환 비용이 적지만 두 출력 시계가 달라지고 현재의 마스터·컴프레서·비교 음원과 동기화가 어렵다. 지연 비교용으로만 측정한다. 두 경로로 같은 트랙을 동시에 울리지 않는다.
+- 48 kHz에서 128프레임은 2.67 ms, 세 블록은 8 ms다. 스테레오 Float32 한 트랙은 원시 데이터만 초당 384,000바이트다. 이 계산에 브라우저 입력, 메시지 왕복, 처리 대기, 플러그인 내부 지연과 장치 출력 지연이 추가된다. **실측값은 없다.**
+- [VST3 보고 지연](https://steinbergmedia.github.io/vst3_dev_portal/pages/FAQ/Processing.html)은 표본 수, [AU 지연](https://developer.apple.com/documentation/AudioToolbox/AUAudioUnit/latency)은 초다. 프레임 단위로 통일한다. 악보는 목표 출력 프레임에서 내부 지연을 뺀 위치에 이벤트를 넣고 반환 버퍼와 통신 여유만큼 먼저 렌더링한다. 시작 시 필요한 준비 시간이 24 ms를 넘으면 반주·원음·카운트인의 기준을 함께 늦춘다. 140 ms 예약 구간으로도 부족하거나 지연 변경에 재동기화할 수 없으면 기본 음색으로 전환한다. 라이브 연주는 미리 당길 수 없으므로 실제 왕복 시간을 별도 측정한다.
