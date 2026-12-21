@@ -4,7 +4,7 @@ import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Re
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
-import { availableNotes, capture, timeRecording, type RecordingTiming } from "./recording";
+import { capture, insertRecording, type RecordingTiming } from "./recording";
 import { Player } from "./synth";
 import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
@@ -151,21 +151,20 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     if (!current) return;
     take.current = undefined;
     const engine = player.current!;
-    const notes = timeRecording(current.finish(), map, current.gridStep);
+    const notes = current.finish();
     const time = engine.time;
     engine.pause(time);
     setPosition(time);
     setPlaying(false);
     setRecording(false);
     dirty.current = current.wasDirty;
-    const accepted = availableNotes(current.track.notes, notes);
-    if (accepted.length) {
-      const additions = accepted.map(note => ({track: current.track.id, note}));
-      commit(replaceNotes(edit, new Map(), additions));
-      select(new Set(accepted.map(n => n.id)));
+    const result = insertRecording(edit, current.track, notes, map, current.gridStep);
+    if (result.ids.size) {
+      commit(result.score);
+      select(result.ids);
     }
-    if (accepted.length < notes.length)
-      report("같은 높이의 음이 겹쳐 녹음 음표 " + (notes.length - accepted.length) + "개를 제외했습니다.");
+    if (result.excluded)
+      report("같은 트랙에서 음높이와 시간이 겹쳐 녹음 음표 " + result.excluded + "개를 제외했습니다.");
   }
 
   function toggleRecording(bars: number, timing: RecordingTiming) {

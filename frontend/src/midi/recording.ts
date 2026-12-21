@@ -1,5 +1,6 @@
+import { replaceNotes } from "./editing.ts";
 import { listenForNotes } from "./live.ts";
-import { byStart, snap, type Note, type TimeMap } from "./model.ts";
+import { byStart, snap, type Note, type Score, type Track, type TimeMap } from "./model.ts";
 
 // Event timestamps and performance.now() share a clock. The transport supplies
 // the corresponding song position, including negative lead-in before tick zero.
@@ -65,4 +66,15 @@ export function availableNotes(existing: Note[], recorded: Note[]) {
     lastEnd.set(pitch, start + length);
     return true;
   });
+}
+
+// Filter only after timing is final. Same-tick ties retain capture order.
+export function insertRecording(score: Score, track: Track, notes: Note[], map: TimeMap, step: number) {
+  const accepted = availableNotes(track.notes, timeRecording(notes, map, step));
+  const additions = accepted.map(note => ({track: track.id, note}));
+  return {
+    score: additions.length ? replaceNotes(score, new Map(), additions) : score,
+    ids: new Set(accepted.map(note => note.id)),
+    excluded: notes.length - accepted.length,
+  };
 }
