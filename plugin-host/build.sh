@@ -14,4 +14,5 @@ git -C "$sdk/pluginterfaces" diff --quiet HEAD
 python3.11 -m venv .cache/venv
 .cache/venv/bin/python -m pip install --disable-pip-version-check websockets==16.1.1
 xcrun clang -arch arm64 -Wall -dynamiclib local.c -o .cache/local.dylib
+xcrun clang++ -arch arm64 -std=c++17 -fobjc-arc -Wall -I"$sdk" renderer.mm -framework Foundation -o .cache/renderer
 xcrun clang++ -arch arm64 -std=c++17 -fobjc-arc -Wall -I"$sdk" scanner.mm -framework Foundation -o .cache/scanner
