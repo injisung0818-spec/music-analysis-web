@@ -5,6 +5,7 @@ import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track 
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
 import { capture, insertRecording, type RecordingTiming } from "./recording";
+import { commitEdit, travelEdit, type EditHistory, type RecordingView, type RecordingViews } from "./history";
 import { Player } from "./synth";
 import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
@@ -40,7 +41,8 @@ function Field({label, value, min, max, apply, disabled, mixed}: {
 }
 
 export function Session({input, inputMenu, project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
-  const [edit, setEdit] = useState(project.edit);
+  const [history, setHistory] = useState<EditHistory>({edit: project.edit, past: [], future: []});
+  const { edit, past, future } = history;
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
   const [original, setOriginal] = useState(false);
@@ -48,12 +50,10 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const [remaining, setRemaining] = useState(0);
   const take = useRef<{
     input: MIDIInput; track: Track; finish: ReturnType<typeof capture>;
-    remaining: () => number; wasDirty: boolean; gridStep: number;
+    remaining: () => number; wasDirty: boolean; gridStep: number; before: RecordingView;
   }>();
   const readonly = original || recording;
   const score = original ? project.original : edit;
-  const [past, setPast] = useState<Score[]>([]);
-  const [future, setFuture] = useState<Score[]>([]);
   const [focus, setFocus] = useState("");
   const [target, setTarget] = useState(score.tracks[0]?.id ?? "");
   const [ids, select] = useState(new Set<string>());
@@ -160,7 +160,10 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     dirty.current = current.wasDirty;
     const result = insertRecording(edit, current.track, notes, map, current.gridStep);
     if (result.ids.size) {
-      commit(result.score);
+      commit(result.score, {
+        before: current.before,
+        after: { ids: result.ids, position: time, focus, target },
+      });
       select(result.ids);
     }
     if (result.excluded)
@@ -179,6 +182,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     const start = engine.playing ? engine.time : position;
     const clock = engine.startRecording(start, bars);
     take.current = { input, track: liveTrack, remaining: clock.remaining, wasDirty: dirty.current,
+      before: {ids, position: start, focus, target},
       gridStep: timing === "grid" ? gridStep : 0,
       finish: capture(input, map, start, clock.positionAt, newId) };
     dirty.current = true;
@@ -215,24 +219,29 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   }
   // Continuous range input should be undone as one gesture.
   const sliding = useRef(false);
-  function commit(next: Score) {
+  function commit(next: Score, views?: RecordingViews) {
     if (original || take.current) return;
-    if (!sliding.current) setPast([...past.slice(-59),edit]);
-    sliding.current = document.activeElement instanceof HTMLInputElement && document.activeElement.type === "range";
-    setFuture([]);
-    setEdit(next);
+    setHistory(commitEdit(history, next, sliding.current, views));
+    sliding.current = !views && document.activeElement instanceof HTMLInputElement && document.activeElement.type === "range";
     dirty.current = next !== (saved ?? project.edit);
     report("");
   }
   function travel(back: boolean) {
-    const stack = back ? past : future;
-    if (!stack.length || readonly) return;
-    const next = stack[stack.length-1];
-    setPast(back ? past.slice(0,-1) : [...past,edit]);
-    setFuture(back ? [...future,edit] : future.slice(0,-1));
-    setEdit(next);
-    dirty.current = next !== (saved ?? project.edit);
-    select(new Set());
+    if (readonly) return;
+    const result = travelEdit(history, back);
+    if (!result) return;
+    sliding.current = false;
+    setHistory(result.history);
+    dirty.current = result.history.edit !== (saved ?? project.edit);
+    const view = result.view;
+    select(view?.ids ?? new Set());
+    if (view) {
+      setTarget(view.target);
+      setFocus(view.focus);
+      player.current!.pause(view.position);
+      setPlaying(false);
+      setPosition(view.position);
+    }
     report("");
   }
   function change(changes: Map<string, Change | null>, additions: Entry[] = []) {
