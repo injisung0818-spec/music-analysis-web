@@ -16,7 +16,7 @@ from discovery import Discovery, ROOTS, SCANNER
 
 PORT = 18333
 ADDRESS = f"127.0.0.1:{PORT}"
-ORIGINS = ("http://localhost:8282", "http://127.0.0.1:8282")
+ORIGINS = ("http://localhost:8282", "http://127.0.0.1:8282", "http://127.0.0.1:18334")
 
 
 def request(raw, previous):

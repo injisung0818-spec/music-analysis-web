@@ -1,0 +1,132 @@
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Plug, X } from "lucide-react";
+import { offline, receive, type Catalog, type Plugin } from "./plugins";
+import type { Track } from "./model";
+
+export const PluginCatalog = createContext<Catalog>(offline);
+const local = ["http://localhost:8282", "http://127.0.0.1:8282", "http://127.0.0.1:18334"].includes(location.origin);
+type Connection = { socket: WebSocket; token: string; id: number; state: Catalog };
+
+export function usePluginHost() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const current = useRef<Connection>();
+  const [catalog, setCatalog] = useState(offline);
+  const connected = catalog.phase !== "offline" && catalog.phase !== "connecting";
+  const scanning = catalog.phase === "scanning";
+
+  function close() {
+    const conn = current.current;
+    current.current = undefined;
+    if (conn) {
+      conn.token = "";
+      conn.socket.close();
+    }
+  }
+  useEffect(() => close, []);
+
+  function connect() {
+    const field = input.current!;
+    if (!local || !field.reportValidity()) return;
+    let code = field.value.trim();
+    field.value = "";
+    close();
+    setCatalog({...offline, phase:"connecting", message:"인증 중…"});
+    const socket = new WebSocket("ws://127.0.0.1:18333/plugins");
+    const conn: Connection = {socket, token:"", id:1, state:offline};
+    current.current = conn;
+    socket.onopen = () => {
+      if (current.current !== conn) return;
+      socket.send(JSON.stringify({v:1, id:1, type:"pair", code}));
+      code = "";
+    };
+    socket.onmessage = ({data}) => {
+      if (current.current !== conn) return;
+      try {
+        const msg = JSON.parse(data);
+        if (!conn.token) {
+          if (msg.v !== 1 || msg.id !== 1 || msg.type !== "ready" || !msg.formats.includes("macOS-arm64-vst3")
+            || typeof msg.session !== "string" || !msg.session) throw Error();
+          conn.token = msg.session;
+          setCatalog({...offline, phase:"ready", message:"연결됨 · 허용한 폴더에서 악기를 검색하세요."});
+        } else {
+          if (msg.id !== conn.id) return;
+          conn.state = receive(conn.state, conn.id, msg);
+          setCatalog(conn.state);
+        }
+      } catch {
+        socket.close();
+      }
+    };
+    socket.onclose = e => {
+      code = "";
+      if (current.current !== conn) return;
+      current.current = undefined;
+      const message = e.code === 1008 ? "인증 거부 · 코드와 유효 시간을 확인하세요." :
+        conn.token ? "연결 끊김 · 기본 음색으로 재생 중" : "연결 실패 · 관리자 실행 여부와 승인된 주소를 확인하세요.";
+      conn.token = "";
+      setCatalog({...offline, message});
+    };
+  }
+  function command(type: "scan" | "cancel" | "retry") {
+    const conn = current.current;
+    if (!conn?.token || conn.socket.readyState !== WebSocket.OPEN) return;
+    conn.state = offline;
+    setCatalog({...offline, phase:"scanning", message:type === "cancel" ? "취소 중…" : "검색 준비 중…"});
+    conn.socket.send(JSON.stringify({v:1, id:++conn.id, session:conn.token, type}));
+  }
+
+  const controls = <>
+    <button onClick={() => dialog.current?.showModal()} aria-label="가상악기 관리자">
+      <Plug/>{scanning ? "악기 검색 중" : connected ? `VST3 · ${catalog.items.length}` : "가상악기"}
+    </button>
+    <dialog className="msHost" ref={dialog} aria-label="로컬 가상악기" onKeyDown={e => e.stopPropagation()}
+      onClose={() => { if (input.current) input.current.value = ""; }}>
+      <button className="msHostClose" aria-label="관리자 닫기" onClick={() => dialog.current?.close()}><X/></button>
+      <h2>로컬 가상악기</h2>
+      <p>macOS Apple Silicon · VST3 검색 및 선택</p>
+      <p>AU와 Windows·Linux는 미지원입니다. 선택한 악기는 편집본에 저장되며 현재는 기본 음색으로 재생합니다.</p>
+      <strong role="status">{catalog.message}</strong>
+      {!local ? <p>승인된 로컬 UI 주소로 열어 주세요.</p> :
+        connected ? <>
+          <div className="msHostActions">
+            {scanning ? <button onClick={() => command("cancel")}>검색 취소</button> :
+              <button className="primary" onClick={() => command("scan")}>악기 검색</button>}
+            {!scanning && catalog.failures.length > 0 && <button onClick={() => command("retry")}>격리 항목 재시도</button>}
+            <button onClick={() => {close(); setCatalog(offline);}}>연결 해제</button>
+          </div>
+          {catalog.failures.map(issue => <p key={issue}>{issue}</p>)}
+          {catalog.items.map(item => <p key={item.cid}>{item.name} <code>{item.cid}</code></p>)}
+        </> : <>
+          <p>로컬 관리자를 실행하고 터미널에 표시된 일회용 코드를 입력하세요. 코드는 2분간 유효합니다.</p>
+          <div className="msHostActions">
+            <input ref={input} aria-label="일회용 코드" type="password" autoComplete="off" required
+              placeholder="일회용 코드" pattern="[a-f0-9]{16}" maxLength={16}
+              onKeyDown={e => { if (e.key === "Enter" && catalog.phase === "offline") connect(); }}/>
+            <button className="primary" disabled={catalog.phase === "connecting"} onClick={connect}>연결</button>
+          </div>
+        </>}
+    </dialog>
+  </>;
+  return {catalog, controls};
+}
+
+export function PluginChoice({track, disabled, choose}: {
+  track: Track; disabled: boolean; choose: (plugin?: Plugin) => void;
+}) {
+  const {items, phase} = useContext(PluginCatalog);
+  const selected = track.plugin;
+  const unavailable = selected && !items.some(item => item.cid === selected.cid);
+  const reason = phase === "complete" ? "누락" : phase === "offline" ? "연결 끊김" : "미확인";
+  return <div className="msPlugin">
+    <select aria-label={track.name+" 가상악기"} value={selected?.cid ?? ""}
+      disabled={disabled || (!selected && !items.length)}
+      title={selected ? selected.name+" · "+selected.cid+" · 기본 음색으로 재생 중" : "가상악기 관리자에서 먼저 검색하세요."}
+      onChange={e => choose(items.find(item => item.cid === e.target.value))}>
+      <option value="">가상악기 없음</option>
+      {unavailable && <option value={selected.cid} disabled>{reason} · {selected.name}</option>}
+      {items.map(item => <option key={item.cid} value={item.cid}>{item.name} · {item.cid}</option>)}
+    </select>
+    <span>기본 음색 재생 중</span>
+  </div>;
+}

@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties } from "react";
 import { Download, Layers, Drum, Piano, Volume2, Square } from "lucide-react";
 import { clamp, clockText, colors, encodeMidi, endOf, initialProgram, type Score, type TimeMap, type Track } from "./model";
+import { PluginChoice } from "./PluginHost";
 import { VelocitySlider } from "./VelocitySlider";
 import { instruments, kits } from "./synth";
 
@@ -103,6 +104,7 @@ export function Mixer({score, previewId, togglePreview, focus, choose, update, a
             <small>{t.volume}%</small>
           </div>
           <TrackVelocity track={t} disabled={readonly} apply={delta => adjustVelocity(t, delta)}/>
+          <PluginChoice track={t} disabled={readonly} choose={plugin => update(t, {plugin})}/>
           <div className="msVoice">
             <select disabled={readonly} aria-label={t.name+" 음색"} value={t.program ?? ""}
               onChange={e => update(t,{program: e.target.value ? Number(e.target.value) : null})}>

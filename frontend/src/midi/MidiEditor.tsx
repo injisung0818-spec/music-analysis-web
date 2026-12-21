@@ -8,6 +8,7 @@ import { Modes, FileInput } from "./Controls";
 import { decodeMidi } from "./model";
 import { jobKey, load, recent, removeProject, type Project, type Listing } from "./storage";
 import { Session } from "./Session";
+import { PluginCatalog, usePluginHost } from "./PluginHost";
 import { useInputMenu } from "./InputMenu";
 import "./midi.css";
 
@@ -84,7 +85,9 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     } catch { setError("저장된 편집본을 삭제하지 못했습니다."); }
   }
   const { input, menu: inputMenu } = useInputMenu();
+  const {catalog, controls} = usePluginHost();
   const menu = <>
+    {controls}
     <FolderOpen size={17} />
     <select aria-label="저장한 MIDI 열기" value={project?.id ?? ""} onChange={e => void open(e.target.value)}>
       <option disabled value="">저장한 MIDI 열기</option>
@@ -101,6 +104,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
   return createPortal(<dialog className="midiStudio" ref={dialog} aria-label="MIDI 편집기" onCancel={e => e.preventDefault()}>
     {error && <div className="msError" role="alert">{error}<button onClick={() => setError("")}><X /></button></div>}
     {loading && <div className="msLoading">MIDI 여는 중…</div>}
+    <PluginCatalog.Provider value={catalog}>
     {project ? <Session input={input} inputMenu={inputMenu} key={project.id} volume={volume} project={project} menu={menu} initialTime={project.id === songId ? position : 0}
       exit={leave} dirty={dirty} onSaved={refresh} report={setError} /> :
       <><header className="msBar"><Modes midi toggle={() => leave()} />{inputMenu}{input && <span>연주할 MIDI 파일을 여세요.</span>}{menu}</header>
@@ -108,5 +112,6 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
           <p>음원 모드에서 MIDI 분석을 마친 곡을 고르거나 MIDI 파일을 여세요.</p>
           <FileInput label="MIDI 파일 열기" accept=".mid,.midi,audio/midi" read={open}><Upload />MIDI 파일 열기</FileInput>
         </div></>}
+    </PluginCatalog.Provider>
   </dialog>, document.body);
 }
