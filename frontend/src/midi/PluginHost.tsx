@@ -3,9 +3,12 @@ import { Plug, X } from "lucide-react";
 import { offline, receive, type Catalog, type Plugin } from "./plugins";
 import type { Track } from "./model";
 
-export const PluginCatalog = createContext<Catalog>(offline);
+import type { Ticket } from "./pluginRoute";
+
+export const PluginCatalog = createContext<Catalog & {ticket?:Ticket}>(offline);
 const local = ["http://localhost:8282", "http://127.0.0.1:8282", "http://127.0.0.1:18334"].includes(location.origin);
-type Connection = { socket: WebSocket; token: string; id: number; state: Catalog };
+type Connection = { socket: WebSocket; token: string; id: number; state: Catalog; pcm:boolean;
+  grants: Map<number, (ticket?:string)=>void> };
 
 export function usePluginHost() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -19,6 +22,7 @@ export function usePluginHost() {
     const conn = current.current;
     current.current = undefined;
     if (conn) {
+      conn.grants.forEach(finish => finish());
       conn.token = "";
       conn.socket.close();
     }
@@ -39,7 +43,7 @@ export function usePluginHost() {
       setCatalog({...offline, message:"브라우저에서 로컬 연결을 허용하지 않았습니다."});
       return;
     }
-    const conn: Connection = {socket, token:"", id:1, state:offline};
+    const conn: Connection = {socket, token:"", id:1, state:offline, pcm:false, grants:new Map()};
     current.current = conn;
     const deadline = window.setTimeout(() => socket.close(), 10000);
     socket.onopen = () => {
@@ -56,8 +60,14 @@ export function usePluginHost() {
             || typeof msg.session !== "string" || !msg.session) throw Error();
           window.clearTimeout(deadline);
           conn.token = msg.session;
+          conn.pcm = msg.pcm === 1;
           setCatalog({...offline, phase:"ready", message:"연결됨 · 허용한 폴더에서 악기를 검색하세요."});
         } else {
+          const grant = conn.grants.get(msg.id);
+          if (grant) {
+            grant(msg.v === 1 && msg.type === "ticket" ? msg.ticket : undefined);
+            return;
+          }
           if (msg.id !== conn.id) return;
           conn.state = receive(conn.state, conn.id, msg);
           setCatalog(conn.state);
@@ -73,6 +83,7 @@ export function usePluginHost() {
       current.current = undefined;
       const message = e.code === 1008 ? "인증 거부 · 코드와 유효 시간을 확인하세요." :
         conn.token ? "연결 끊김 · 기본 음색으로 재생 중" : "연결 실패 · 관리자 실행 여부와 승인된 주소를 확인하세요.";
+      conn.grants.forEach(finish => finish());
       conn.token = "";
       setCatalog({...offline, message});
     };
@@ -117,7 +128,20 @@ export function usePluginHost() {
         </>}
     </dialog>
   </>;
-  return {catalog, controls};
+  const ticket: Ticket = (cid, rate) => new Promise((resolve, reject) => {
+    const conn = current.current;
+    if (!conn?.pcm || !conn.token || conn.socket.readyState !== WebSocket.OPEN) return reject();
+    const id = ++conn.id;
+    const timeout = window.setTimeout(() => conn.grants.get(id)?.(), 5000);
+    conn.grants.set(id, value => {
+      clearTimeout(timeout);
+      conn.grants.delete(id);
+      if (typeof value === "string" && value) resolve(value);
+      else reject();
+    });
+    conn.socket.send(JSON.stringify({v:1, id, session:conn.token, type:"ticket", cid, rate}));
+  });
+  return {catalog:{...catalog, ticket:catalog.phase === "complete" && current.current?.pcm ? ticket : undefined}, controls};
 }
 
 export function PluginChoice({track, disabled, choose}: {
