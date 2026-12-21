@@ -2,7 +2,7 @@ import { aheadBlocks, blockSize, type KeyEvent } from "./pluginEvents";
 import workletURL from "./pluginWorklet.js?url";
 
 export type RouteState = {
-  cid: string; phase:"loading" | "active" | "failed"; latency:number; total:number; gaps:number;
+  cid: string; phase:"idle" | "loading" | "active" | "failed"; latency:number; total:number; gaps:number;
 };
 export type Ticket = (cid:string, rate:number) => Promise<string>;
 const modules = new WeakMap<AudioContext, Promise<void>>();

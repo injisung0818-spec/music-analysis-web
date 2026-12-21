@@ -74,3 +74,12 @@ export function packet(generation: number, frame: number, events: KeyEvent[]) {
   });
   return view.buffer;
 }
+
+// Convert both tempo-mapped endpoints independently to the context clock.
+export function timelineEvents(key: Key, rate:number, latency:number, start:number, end:number): KeyEvent[] {
+  const frame = Math.round(start * rate) - latency;
+  return [
+    {...key, frame, on:true},
+    {...key, frame:Math.max(frame + 1, Math.round(end * rate) - latency), on:false, velocity:0},
+  ];
+}
