@@ -145,3 +145,7 @@
 .msTrackVelocity {min-height:21px}
 .msVelocityValue {color:var(--aqua);font-size:12px;min-width:4ch;text-align:right}
 .msTrackVelocity input[type=range] {width:0}
+.msSelectionVelocity {display:flex;align-items:center;gap:8px;flex:none}
+.msSelectionVelocity input[type=range] {width:110px}
+.msSelectionVelocity input[type=number] {width:70px}
+.msSelectionVelocity span {color:var(--aqua)}
