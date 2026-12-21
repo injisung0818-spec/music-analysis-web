@@ -8,6 +8,7 @@ import plistlib
 import re
 import signal
 import subprocess
+from xml.parsers.expat import ExpatError
 
 CACHE = Path(__file__).resolve().parent / ".cache"
 ROOTS = {"user": Path.home() / "Library/Audio/Plug-Ins/VST3",
@@ -101,7 +102,7 @@ async def run_child(command, timeout=10):
 
 def identity(paths, bundle):
     info = bundle / "Contents/Info.plist"
-    if not paths.allowed(info) or info.stat().st_size > 1024 * 1024:
+    if not paths.allowed(info) or not info.is_file() or info.stat().st_size > 1024 * 1024:
         raise ValueError
     metadata = plistlib.loads(info.read_bytes())
     name = metadata.get("CFBundleExecutable") if isinstance(metadata, dict) else None
@@ -136,7 +137,7 @@ class Discovery:
                 return [], error
             self.quarantine.pop(bundle, None)
             return items, None
-        except (OSError, ValueError, plistlib.InvalidFileException, OverflowError):
+        except (OSError, ValueError, plistlib.InvalidFileException, OverflowError, ExpatError, RecursionError):
             return [], "invalid"
 
     async def scan(self, retry=False):
