@@ -27,3 +27,26 @@ export function countIn(map: TimeMap, position: number, bars: number) {
   const interval = map.tempo(tick).us / 1e6 * 4 / denominator;
   return { beats: beats * bars, interval };
 }
+
+// The editor cannot pair overlapping note-offs on the same output channel.
+// Keep original notes and accept every non-conflicting note from this take.
+export function availableNotes(existing: Note[], recorded: Note[]) {
+  const occupied = new Map<number, Note[]>();
+  for (const note of existing) {
+    const group = occupied.get(note.pitch) ?? [];
+    group.push(note);
+    occupied.set(note.pitch, group);
+  }
+  const cursor = new Map<number, number>();
+  const lastEnd = new Map<number, number>();
+  return recorded.filter(({pitch, start, length}) => {
+    if ((lastEnd.get(pitch) ?? 0) > start) return false;
+    const group = occupied.get(pitch) ?? [];
+    let i = cursor.get(pitch) ?? 0;
+    while (i < group.length && group[i].start + group[i].length <= start) i++;
+    cursor.set(pitch, i);
+    if (group[i] && group[i].start < start + length) return false;
+    lastEnd.set(pitch, start + length);
+    return true;
+  });
+}

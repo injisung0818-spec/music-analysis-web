@@ -4,6 +4,7 @@ import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Re
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
+import { availableNotes, capture } from "./recording";
 import { Player } from "./synth";
 import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
@@ -42,8 +43,15 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const [edit, setEdit] = useState(project.edit);
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
-  const [readonly, setReadonly] = useState(false);
-  const score = readonly ? project.original : edit;
+  const [original, setOriginal] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [remaining, setRemaining] = useState(0);
+  const take = useRef<{
+    input: MIDIInput; track: Track; finish: ReturnType<typeof capture>;
+    remaining: () => number; wasDirty: boolean;
+  }>();
+  const readonly = original || recording;
+  const score = original ? project.original : edit;
   const [past, setPast] = useState<Score[]>([]);
   const [future, setFuture] = useState<Score[]>([]);
   const [focus, setFocus] = useState("");
@@ -65,20 +73,26 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const map = useMemo(() => timeMap(score.ppq, score.meta), [score.ppq, score.meta]);
   const tick = map.ticks(position);
   const length = useMemo(() => durationTicks(score), [score]);
-  const duration = Math.max(map.seconds(length), audioDuration);
+  const duration = Math.max(map.seconds(length), audioDuration, recording ? position : 0);
   const end = Math.max(length, map.ticks(duration));
   const fitZoom = timelineWidth
     ? Math.min(DEFAULT_ZOOM, Math.max(1, timelineWidth - 2) / (end / score.ppq + 4))
     : DEFAULT_ZOOM;
   const zoom = fitTimeline ? fitZoom : manualZoom;
-  useEffect(() => { if (position > duration) setPosition(duration); }, [position, duration]);
+  useEffect(() => {
+    if (position > duration) {
+      player.current?.pause(duration);
+      setPosition(duration);
+      setPlaying(false);
+    }
+  }, [position, duration]);
   const step = magnet ? score.ppq / grids[grid] : 0;
   const first = selected[0]?.note;
 
   useEffect(() => {
     const engine = new Player();
     player.current = engine;
-    return () => { player.current = undefined; engine.close(); };
+    return () => { take.current?.finish(); take.current = undefined; player.current = undefined; engine.close(); };
   }, []);
   useEffect(() => { player.current!.setVolume(volume.value); }, [volume.value]);
   useEffect(() => { player.current!.configure(score, map); }, [score, map]);
@@ -98,7 +112,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       context.removeEventListener("statechange", update);
       detach();
     };
-  }, [input, target, audible, liveTrack?.program, readonly]);
+  }, [input, target, audible, liveTrack?.program, original]);
 
   useEffect(() => {
     if (!playing) return;
@@ -106,6 +120,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     function update() {
       const engine = player.current!;
       setPosition(engine.time);
+      if (take.current) setRemaining(take.current.remaining());
       if (engine.playing) frame = requestAnimationFrame(update);
       else setPlaying(false);
     }
@@ -130,7 +145,55 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     void engine.previewVoice(track, () => setPreviewId("")).catch(() => report("음색 미리듣기를 시작하지 못했습니다."));
   }
 
+  function stopRecording() {
+    const current = take.current;
+    if (!current) return;
+    take.current = undefined;
+    const engine = player.current!;
+    const notes = current.finish();
+    const time = engine.time;
+    engine.pause(time);
+    setPosition(time);
+    setPlaying(false);
+    setRecording(false);
+    dirty.current = current.wasDirty;
+    const accepted = availableNotes(current.track.notes, notes);
+    if (accepted.length) {
+      const additions = accepted.map(note => ({track: current.track.id, note}));
+      commit(replaceNotes(edit, new Map(), additions));
+      select(new Set(accepted.map(n => n.id)));
+    }
+    if (accepted.length < notes.length)
+      report("같은 높이의 음이 겹쳐 녹음 음표 " + (notes.length - accepted.length) + "개를 제외했습니다.");
+  }
+
+  function toggleRecording(bars: number) {
+    if (take.current) return stopRecording();
+    if (!input || !liveTrack || original || saving) return;
+    const engine = player.current!;
+    if (engine.context.state !== "running") {
+      void engine.context.resume().catch(() => report("오디오를 시작하지 못했습니다."));
+      report("오디오를 활성화한 뒤 녹음 시작을 다시 누르세요.");
+      return;
+    }
+    const start = engine.playing ? engine.time : position;
+    const clock = engine.startRecording(start, bars);
+    take.current = { input, track: liveTrack, remaining: clock.remaining, wasDirty: dirty.current,
+      finish: capture(input, map, start, clock.positionAt, newId) };
+    dirty.current = true;
+    report("");
+    setRemaining(clock.remaining());
+    setRecording(true);
+    setPlaying(true);
+  }
+
+  useEffect(() => {
+    const current = take.current;
+    if (current && (current.input !== input || current.track.id !== target)) stopRecording();
+  }, [input, target]);
+
   function toggle() {
+    if (take.current) return stopRecording();
     const engine = player.current!;
     if (engine.playing) {
       engine.pause(engine.time);
@@ -142,6 +205,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     setPlaying(engine.playing);
   }
   function seek(time: number) {
+    if (take.current) return;
     const next = clamp(time, 0, duration);
     setPosition(next);
     const engine = player.current!;
@@ -151,7 +215,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   // Continuous range input should be undone as one gesture.
   const sliding = useRef(false);
   function commit(next: Score) {
-    if (readonly) return;
+    if (original || take.current) return;
     if (!sliding.current) setPast([...past.slice(-59),edit]);
     sliding.current = document.activeElement instanceof HTMLInputElement && document.activeElement.type === "range";
     setFuture([]);
@@ -227,31 +291,32 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const btn = (label: string, icon: ReactNode, run: () => void, disabled = false, active?: boolean) =>
     <button title={label} aria-label={label} disabled={disabled} aria-pressed={active} onClick={run}>{icon}</button>;
   const version = (original: boolean) => {
-    setReadonly(original); select(new Set()); setDraw(false); report("");
+    setOriginal(original); select(new Set()); setDraw(false); report("");
   };
   const velocity = (value: number) => change(new Map([...ids].map(id => [id, {velocity:value}])));
   const focusedTrack = score.tracks.find(t => t.id === focus);
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
-      <Modes midi toggle={() => exit(position)}/>
+      <Modes midi toggle={() => { stopRecording(); exit(position); }}/>
       {inputMenu}
       {input && <span className="msLive" role="status" title={liveTrack?.name}>
         {liveTrack ? "→ " + liveTrack.name + (audible ? "" : " (음소거)") : "연주 트랙 없음"}
       </span>}
       {input && audible && needsAudio && <button onClick={() => void player.current!.context.resume()
         .catch(() => report("오디오를 시작하지 못했습니다."))}>연주 소리 켜기</button>}
-      {menu}
+      {!recording && menu}
       <div className="msGroup">
-        <button aria-pressed={readonly} onClick={() => version(true)}>{project.jobId ? "자동 분석" : "가져온 원본"}</button>
-        <button aria-pressed={!readonly} onClick={() => version(false)}>내 편집본</button>
+        <button disabled={recording} aria-pressed={original} onClick={() => version(true)}>{project.jobId ? "자동 분석" : "가져온 원본"}</button>
+        <button disabled={recording} aria-pressed={!original} onClick={() => version(false)}>내 편집본</button>
       </div>
-      <span className="msStatus">{readonly ? "읽기 전용" : saved === edit ? "저장됨" : edit === project.edit && !saved ? "브라우저 저장" : "저장 안 됨"}</span>
+      <span className="msStatus">{recording ? "편집 잠금" : original ? "읽기 전용" : saved === edit ? "저장됨" : edit === project.edit && !saved ? "브라우저 저장" : "저장 안 됨"}</span>
       <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
-      <ExportMidi score={score} name={project.name}/>
+      {!recording && <ExportMidi score={score} name={project.name}/>}
     </header>
     <Transport volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
-      stop={() => {player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
+      recording={{active: recording, remaining, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
+      stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
@@ -265,7 +330,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
             <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
             {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
             {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
-            <select aria-label="음표 추가 트랙" title="건반 연주 및 음표 추가 트랙" value={target} disabled={!!focus || readonly}
+            <select aria-label="음표 추가 트랙" title="건반 연주 및 음표 추가 트랙" value={target} disabled={!!focus || original}
               onChange={e => setTarget(e.target.value)}>
               {score.tracks.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -301,7 +366,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
                 apply={length => change(new Map([[first.id,{length}]]))}/>
               <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
               <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
-            </> : <span>{readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
+            </> : <span>{recording ? "녹음을 중지하면 연주한 음표가 추가됩니다." : readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
               "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
             <small>{score.ppq} PPQ</small>
           </footer>

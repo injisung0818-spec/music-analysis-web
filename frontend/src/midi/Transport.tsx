@@ -63,6 +63,8 @@ export function Transport(p: Props) {
     <button aria-label="정지" title="정지" onClick={p.stop}><Square/></button>
     {recording && <>
       <button className="msRecord" disabled={!recording.active && (!recording.enabled || loading)}
+        aria-label={recording.active ? "녹음 중지" : "녹음 시작"}
+        title={recording.enabled ? undefined : "내 편집본에서 MIDI 입력 장치와 트랙을 선택하세요."}
         aria-pressed={recording.active} onClick={() => recording.toggle(bars)}>
         {recording.active ? "■ 녹음 중지" : "● 녹음 시작"}
       </button>

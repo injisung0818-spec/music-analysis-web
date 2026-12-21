@@ -389,7 +389,7 @@ export class Player {
     this.recording = true;
     for (const lane of this.lanes) lane.cursor = lane.preload = 0;
     const { beats, interval } = countIn(this.map, position, bars);
-    const first = this.context.currentTime + .024;
+    const first = this.context.currentTime + (beats ? .024 : 0);
     for (let i = 0; i < beats; i++) {
       const at = first + i * interval;
       const click = this.context.createOscillator();
@@ -402,9 +402,18 @@ export class Player {
     }
     const downbeat = first + beats * interval;
     this.begin(position, downbeat);
+    // A retrigger closes and opens notes at exactly the same event timestamp.
+    let previousStamp = -1;
+    let previousPosition = 0;
     return {
       remaining: () => Math.max(0, Math.min(beats, Math.ceil((downbeat - this.context.currentTime) / interval))),
-      positionAt: (stamp: number) => this.context.currentTime - this.origin + (stamp - performance.now()) / 1000,
+      positionAt: (stamp: number) => {
+        if (stamp !== previousStamp) {
+          previousStamp = stamp;
+          previousPosition = this.context.currentTime - this.origin + (stamp - performance.now()) / 1000;
+        }
+        return previousPosition;
+      },
     };
   }
 
