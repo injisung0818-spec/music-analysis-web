@@ -144,7 +144,25 @@ python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID
 
 ### MIDI 모드와 피아노 롤
 
-현재 MIDI 재생은 브라우저의 Web Audio를 사용합니다. 네이티브 가상악기 연결은 설계 단계입니다. [VST3·Audio Units 로컬 호스트 조사와 검증 계획](docs/vst3-au-host-research.md)
+**로컬 가상악기 선택 · macOS Apple Silicon 전용**
+
+VST3 악기를 검색하고 트랙별로 선택해 저장할 수 있습니다. **현재 출력은 브라우저 기본 음색입니다.** AU와 Windows·Linux는 미지원이며 네이티브 악기 재생은 #44의 범위입니다. [호스트 설치와 제한](plugin-host/README.md) · [설계와 검증 계획](docs/vst3-au-host-research.md)
+
+1. Xcode Command Line Tools, Git, Python 3.11과 프런트엔드 의존성을 준비합니다. 프로젝트 루트에서 터미널 두 개를 열고 아래 명령을 각각 실행합니다. 최초 빌드는 고정된 VST SDK 3.8.1 build 84와 Python 패키지를 내려받습니다.
+
+   ```sh
+   npm --prefix frontend run dev -- --host 127.0.0.1 --port 18334 --strictPort
+   ```
+
+   ```sh
+   cd plugin-host
+   ./build.sh
+   .cache/venv/bin/python manager.py --origin http://127.0.0.1:18334 --allow system
+   ```
+
+2. 위 명령은 공용 폴더 `/Library/Audio/Plug-Ins/VST3`만 허용합니다. 사용자 폴더 `~/Library/Audio/Plug-Ins/VST3`만 허용하려면 `--allow user`로 교체합니다. 둘 다 허용하려면 두 옵션을 함께 씁니다. 검색은 설치된 코드를 별도 프로세스에서 실행합니다. 악기의 파일·네트워크 접근을 가두는 샌드박스는 없으므로 신뢰하는 악기가 있는 폴더만 허용하세요.
+3. [로컬 화면](http://127.0.0.1:18334)에서 **MIDI 모드 → 가상악기**를 열고 관리자 터미널의 일회용 코드(2분 유효)를 입력한 뒤 **연결 → 악기 검색**을 누릅니다. **검색 취소**로 중단할 수 있습니다. 충돌·시간 초과 항목은 관리자 실행 중 격리되며 **격리 항목 재시도**로 다시 확인합니다.
+4. MIDI 파일을 열고 믹서에서 트랙별 악기를 고른 뒤 **저장**합니다. 동명 악기는 클래스 ID로 구분합니다. 브라우저 저장소는 주소와 포트별로 나뉘므로 같은 주소에서 다시 여세요. 연결이 끊기거나 악기가 없어도 선택 정보는 유지되고 기본 음색으로 편집할 수 있습니다. 표준 MIDI에는 악기 선택 정보가 포함되지 않습니다. 관리자 종료는 Ctrl+C입니다.
 
 **USB MIDI 건반 연결** — Chrome에서 HTTPS 또는 localhost로 접속합니다. MIDI 모드 상단의 **MIDI 입력 검색**을 누르고 사이트의 MIDI 접근을 허용한 뒤 **MIDI 입력 선택**에서 건반을 고릅니다. 연결하거나 분리하면 목록이 자동으로 갱신됩니다. 선택한 건반을 분리하거나 MIDI 모드를 나갔다면 다시 선택하세요. 권한을 거부했다면 사이트 설정에서 MIDI를 허용하고 **MIDI 재시도**를 누르세요. 장치나 권한 없이도 파일을 편집할 수 있습니다.
 

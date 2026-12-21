@@ -7,6 +7,7 @@ import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts"
 import { listenForNotes } from "../src/midi/live.ts";
 import { availableNotes, capture, countIn, insertRecording, timeRecording } from "../src/midi/recording.ts";
 import { commitEdit, travelEdit } from "../src/midi/history.ts";
+import { offline, pluginList, receive } from "../src/midi/plugins.ts";
 
 function midi() {
   const events = [
@@ -423,4 +424,32 @@ test("volume writes CC7 independently of edited Note On velocity in ensemble and
     assert.deepEqual(notes(reopened.tracks[0]), notes(edited.tracks[0]));
     if (!only) assert.deepEqual(notes(reopened.tracks[1]), notes(score.tracks[1]));
   }
+});
+
+test("VST3 catalog identifies equal names by CID and ignores stale scan results", () => {
+  const items = ["A","B"].map(key => ({cid:key.repeat(32), name:"Synth"}));
+  const scan = receive(offline, 4, {v:1, id:4, type:"progress", done:1, total:2, error:"timeout"});
+  assert.match(scan.failures[0], /시간 초과/);
+  const done = receive(scan, 4, {v:1, id:4, type:"complete", items, total:2});
+  assert.deepEqual(done.items.map(p => p.cid), items.map(p => p.cid));
+  assert.equal(receive(done, 4, {v:1, id:2, type:"complete", items:[]}), done);
+  const cancelled = receive(scan, 5, {v:1, id:5, type:"cancelled"});
+  assert.equal(receive(cancelled, 5, {v:1, id:4, type:"complete", items}), cancelled);
+  assert.equal(cancelled.items.length, 0);
+  assert.throws(() => receive(scan, 4, {v:2, id:4, type:"complete", items}));
+  assert.throws(() => pluginList([items[0],items[0]]));
+  assert.throws(() => pluginList([{cid:items[0].cid,name:"/private/path"}]));
+});
+
+test("track plugin choice retains only display identity and never modifies GM export", () => {
+  const original = midi();
+  const [plugin] = pluginList([{cid:"F".repeat(32), name:"Keys", path:"ignored", session:"ignored"}]);
+  const edited = {...original, tracks:original.tracks.map((track,i) => i ? track : {...track, plugin})};
+  const restored = structuredClone(edited);
+  assert.deepEqual(restored.tracks[0].plugin, {format:"vst3", cid:"F".repeat(32), name:"Keys"});
+  assert.equal(restored.tracks[1].plugin, undefined);
+  assert.deepEqual(encodeMidi(restored), encodeMidi(original));
+  assert.equal(decodeMidi(encodeMidi(restored).buffer).tracks[0].plugin, undefined);
+  const history = commitEdit({edit:original, past:[], future:[]}, edited, false);
+  assert.equal(travelEdit(history, true).history.edit, original);
 });

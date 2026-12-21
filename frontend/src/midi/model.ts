@@ -1,3 +1,4 @@
+import type { Plugin } from "./plugins.ts";
 import { parseMidi, writeMidi, type MidiEvent } from "midi-file";
 
 export type Timed = { tick: number; event: MidiEvent };
@@ -7,6 +8,7 @@ export type Note = {
   bends: { fraction: number; value: number }[];
 };
 export type Track = {
+  plugin?: Plugin;
   id: string; name: string; channel: number; notes: Note[]; events: Timed[];
   program: number | null; muted: boolean; solo: boolean; volume: number;
 };

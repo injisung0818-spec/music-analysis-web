@@ -150,3 +150,22 @@
 .msSelectionVelocity span {color:var(--aqua)}
 .msTrackVelocity .msVelocityValue {min-width:7ch}
 .msTrackControls input[type=range] {width:0}
+
+.msHost {
+  width:min(460px,92vw);max-height:80dvh;overflow:auto;white-space:normal;
+  color:#e5eaf1;background:#20242a;border:1px solid #444c59;border-radius:12px;
+  padding:22px;line-height:1.55;box-shadow:0 16px 56px #0008;
+}
+.msHost::backdrop {background:#05090fb3}
+.msHost h2 {font-size:18px;margin:0 0 14px}
+.msHost p {color:var(--sub);margin:8px 0;overflow-wrap:anywhere}
+.msHost strong {display:block;color:var(--aqua);margin-top:18px}
+.msHost code {display:block;font-size:11px}
+.msHostClose {float:right}
+.msHostActions {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.msHostActions input {flex:1;min-width:0;border:1px solid #444c59;border-radius:6px;background:#13161a;color:white;padding:0 10px}
+.msTrackControls .msPlugin span {font-size:11px;white-space:nowrap}
+@media(max-width:720px) {
+  .msTrackControls .msPlugin {flex-wrap:wrap}
+  .msPlugin select {flex-basis:100%}
+}
