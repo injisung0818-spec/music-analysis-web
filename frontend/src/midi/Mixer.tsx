@@ -39,6 +39,23 @@ function NotePreview({notes, map, duration}: {notes: Track["notes"]; map: TimeMa
   ) : <span>음표 없음</span>;
 }
 
+function TrackVelocity({track, disabled, apply}: {track: Track; disabled: boolean; apply: (delta: number) => void}) {
+  const range = useMemo(() => {
+    if (!track.notes.length) return "—";
+    let low = 127, high = 1;
+    for (const {velocity} of track.notes) {
+      low = Math.min(low, velocity);
+      high = Math.max(high, velocity);
+    }
+    return low === high ? String(low) : low + "–" + high;
+  }, [track.notes]);
+  return <div className="msTrackVelocity" title="트랙의 모든 음표에 같은 값을 더하거나 뺍니다. 놓으면 강세 범위가 표시됩니다.">
+    <span>강세 ±</span>
+    <VelocitySlider label={track.name+" 전체 강세 조절"} disabled={disabled || !track.notes.length}
+      mode="relative" value={0} idleText={range} apply={apply}/>
+  </div>;
+}
+
 export function Mixer({score, previewId, togglePreview, focus, choose, update, adjustVelocity, readonly, name, map, duration, position, seek}: {
   score: Score; name: string; focus: string; choose: (id: string) => void; readonly: boolean;
   previewId: string; togglePreview: (track: Track) => void;
@@ -80,15 +97,12 @@ export function Mixer({score, previewId, togglePreview, focus, choose, update, a
               onClick={() => update(t,{muted:!t.muted})}>M</button>
             <button disabled={readonly} aria-label={t.name+" 단독 재생"} title="단독 재생" aria-pressed={t.solo}
               onClick={() => update(t,{solo:!t.solo})}>S</button>
-            <input aria-label={t.name+" 볼륨"} disabled={readonly} type="range" min="0" max="100" value={t.volume}
+            <span>볼륨</span>
+            <input title="트랙 전체의 음량을 조절합니다. 음표 강세는 유지됩니다." aria-label={t.name+" 볼륨"} disabled={readonly} type="range" min="0" max="100" value={t.volume}
               style={{accentColor:color}} onChange={e => update(t,{volume:Number(e.target.value)})}/>
             <small>{t.volume}%</small>
           </div>
-          <div className="msTrackVelocity">
-            <span>강세 ±</span>
-            <VelocitySlider label={t.name+" 전체 강세 조절"} disabled={readonly || !t.notes.length}
-              mode="relative" value={0} apply={delta => adjustVelocity(t, delta)}/>
-          </div>
+          <TrackVelocity track={t} disabled={readonly} apply={delta => adjustVelocity(t, delta)}/>
           <div className="msVoice">
             <select disabled={readonly} aria-label={t.name+" 음색"} value={t.program ?? ""}
               onChange={e => update(t,{program: e.target.value ? Number(e.target.value) : null})}>

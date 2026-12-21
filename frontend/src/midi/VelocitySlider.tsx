@@ -2,13 +2,13 @@ import { useRef, useState } from "react";
 import type { VelocityMode } from "./editing";
 
 type Props = {
-  label: string; disabled: boolean; mode: VelocityMode; value: number;
+  label: string; idleText?: string; disabled: boolean; mode: VelocityMode; value: number;
   apply: (value: number) => void;
 };
 
 // Keep the gesture local until release. Repeatedly applying a delta to the
 // score would lose dynamics as soon as any note reached a velocity limit.
-export function VelocitySlider({label, disabled, mode, value, apply}: Props) {
+export function VelocitySlider({label, idleText, disabled, mode, value, apply}: Props) {
   const relative = mode === "relative";
   const [draft, setDraft] = useState<number>();
   const active = useRef(false);
@@ -37,6 +37,8 @@ export function VelocitySlider({label, disabled, mode, value, apply}: Props) {
         if (active.current) setDraft(next);
         else apply(next);
       }}/>
-    <output className="msVelocityValue">{relative && current > 0 ? "+" : ""}{current}</output>
+    <output className="msVelocityValue">
+      {draft === undefined && idleText ? idleText : (relative && current > 0 ? "+" : "") + current}
+    </output>
   </>;
 }

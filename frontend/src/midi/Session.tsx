@@ -286,9 +286,12 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).matches("input,select,textarea") || e.isComposing) return;
+      if (e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
+      const control = e.target as HTMLElement;
+      const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
+      if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
@@ -402,11 +405,11 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
                 <Field key={velocityMode} label={relative ? "변화량" : "Velocity"} value={relative ? 0 : first.velocity}
                   min={relative ? -126 : 1} max={relative ? 126 : 127} disabled={readonly}
                   mixed={!relative && range.mixed} apply={velocity}/>
-                <VelocitySlider label="선택 음표 강세" mode={velocityMode} value={first.velocity}
+                <VelocitySlider label="선택 음표 강세" idleText={!relative && range.mixed ? "혼합" : undefined} mode={velocityMode} value={first.velocity}
                   disabled={readonly} apply={velocity}/>
               </div>
             </> : <span>{recording ? "녹음을 중지하면 연주한 음표가 추가됩니다." : readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
-              "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
+              "볼륨은 트랙 전체 음량을, 강세는 각 음표의 Velocity를 바꿉니다. · 더블클릭으로 추가 · Shift로 다중 선택"}</span>}
             <small>{score.ppq} PPQ</small>
           </footer>
         </section>
