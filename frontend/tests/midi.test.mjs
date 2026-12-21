@@ -3,6 +3,7 @@ import test from "node:test";
 import { writeMidi, parseMidi } from "midi-file";
 import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src/midi/model.ts";
 import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
+import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts";
 
 function midi() {
   const events = [
@@ -99,4 +100,47 @@ test("reject invalid, empty and oversized imports", () => {
   const score=midi();
   for (const t of score.tracks) t.notes=[];
   assert.throws(() => decodeMidi(encodeMidi(score).buffer), /음표/);
+});
+
+test("Web MIDI requires a secure context and handles missing API and rejected access", async () => {
+  assert.equal(await requestInputs({}, false), "insecure");
+  assert.equal(await requestInputs({}, true), "unsupported");
+  for (const name of ["SecurityError", "NotAllowedError", "AbortError"]) {
+    const browser = { async requestMIDIAccess() { throw new DOMException("", name); } };
+    assert.equal(await requestInputs(browser, true), name === "AbortError" ? "failed" : "denied");
+  }
+});
+
+test("input monitoring preserves selection by ID until disconnect and stops on cleanup", async () => {
+  const access = new EventTarget();
+  access.inputs = new Map();
+  assert.equal(await requestInputs({ async requestMIDIAccess() { return access; } }, true), access);
+  const change = () => access.dispatchEvent(new Event("statechange"));
+  let state = { inputs: [], selected: "", lost: false };
+  let updates = 0;
+  const stop = watchInputs(access, inputs => {
+    state = updateInputs(state, inputs);
+    updates++;
+  });
+  assert.equal(updates, 1);
+  assert.deepEqual(state.inputs, []);
+  const a = { id: "a", name: "Keys", state: "connected" };
+  const b = { ...a, id: "b" };
+  access.inputs.set(a.id, a).set(b.id, b);
+  change();
+  assert.deepEqual(state.inputs, [a, b]);
+  state.selected = b.id;
+  access.inputs.delete(a.id);
+  change();
+  assert.equal(state.selected, b.id);
+  b.state = "disconnected";
+  change();
+  assert.deepEqual(state, { inputs: [], selected: "", lost: true });
+  b.state = "connected";
+  change();
+  assert.equal(state.selected, "");
+  stop();
+  const before = updates;
+  change();
+  assert.equal(updates, before);
 });
