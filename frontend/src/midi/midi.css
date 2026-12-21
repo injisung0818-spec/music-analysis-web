@@ -139,3 +139,5 @@
 .msInput {display:flex;align-items:center;gap:6px;color:var(--aqua)}
 .msInput select {width:clamp(155px,15vw,230px);color:#e5eaf1;text-overflow:ellipsis}
 .msBar .msLive {flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--aqua)}
+.msTransport .msRecord,.msTransport .msCounting {color:#ff979e}
+.msTransport .msRecord[aria-pressed=true] {color:white;background:#ac2942;border-color:#cd475d}

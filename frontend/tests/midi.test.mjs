@@ -5,6 +5,7 @@ import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src
 import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
 import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts";
 import { listenForNotes } from "../src/midi/live.ts";
+import { availableNotes, capture, countIn } from "../src/midi/recording.ts";
 
 function midi() {
   const events = [
@@ -204,4 +205,83 @@ test("switching, unplugging and closing release held voices and detach listeners
   exit();
   a.send(0x90, 71, 100);
   assert.deepEqual(events, [50,-50,60,67,-60,-67,70,-70]);
+});
+
+function timedInput() {
+  const { input } = keyboard();
+  const dispatch = (timeStamp, ...bytes) => {
+    const event = new Event(bytes.length ? "midimessage" : "statechange");
+    Object.defineProperty(event, "timeStamp", {value: timeStamp});
+    input.dispatchEvent(Object.assign(event, {data: new Uint8Array(bytes)}));
+  };
+  return { input, dispatch };
+}
+
+test("count-in uses the starting tempo and meter, ignores early keys and cancels cleanly", () => {
+  const score = midi();
+  const map = timeMap(score.ppq, score.meta);
+  assert.deepEqual(countIn(map, 0, 1), { beats: 4, interval: .5 });
+  assert.deepEqual(countIn(map, map.seconds(1920), 2), { beats: 12, interval: .375 });
+  assert.equal(countIn(map, 0, 0).beats, 0);
+  const {input, dispatch} = timedInput();
+  const finish = capture(input, map, 2, stamp => stamp / 1000, () => "early");
+  dispatch(1200, 0x90, 60, 90);
+  assert.deepEqual(finish(1600), []);
+  dispatch(2100, 0x90, 63, 70);
+  assert.deepEqual(finish(2400), []);
+});
+
+test("capture maps chord, retrigger, release velocity and held notes across a tempo change", () => {
+  const score = midi();
+  const map = timeMap(score.ppq, score.meta);
+  const {input, dispatch} = timedInput();
+  let id = 0;
+  const finish = capture(input, map, .25, stamp => (stamp - 1000) / 1000, () => "rec" + ++id);
+  dispatch(1100, 0x90, 65, 54);
+  dispatch(1250, 0x90, 60, 72);
+  dispatch(1250, 0x91, 64, 108);
+  dispatch(1300, 0x80, 65, 0);
+  dispatch(1500, 0x90, 60, 91);
+  dispatch(1875, 0x81, 64, 32);
+  dispatch(1875, 0x90, 60, 0);
+  dispatch(1875, 0x90, 70, 67);
+  const recorded = finish(2250);
+  assert.deepEqual(recorded.map(n => [n.pitch,n.start,n.length,n.velocity,n.release]), [
+    [60,240,240,72,0], [64,240,480,108,32], [60,480,240,91,0], [70,720,240,67,0]
+  ]);
+  const track = score.tracks[0];
+  const next = replaceNotes(score, new Map(), recorded.map(note => ({track:track.id, note})));
+  const reopened = decodeMidi(encodeMidi(next).buffer);
+  // A bend on a newly polyphonic passage belongs to the channel on import.
+  const timing = track => notes(track).map(({bends, ...note}) => note);
+  assert.deepEqual(timing(reopened.tracks[0]), timing(next.tracks[0]));
+  assert.deepEqual(events(reopened.tracks[0]), events(next.tracks[0]));
+  assert.deepEqual(notes(reopened.tracks[1]), notes(score.tracks[1]));
+});
+
+test("disconnect closes held notes once and same-pitch conflicts preserve original notes", () => {
+  const {input, dispatch} = timedInput();
+  const finish = capture(input, timeMap(480, []), 0, stamp => stamp / 1000, () => "rec");
+  dispatch(250, 0x90, 60, 88);
+  input.state = "disconnected";
+  dispatch(500);
+  dispatch(750, 0x90, 61, 99);
+  const recorded = finish(1000);
+  assert.equal(recorded.length, 1);
+  const [note] = recorded;
+  assert.equal(note.length, 240);
+  const original = {...note, id:"original", start:120};
+  const adjacent = {...note, id:"next", start:360};
+  const chord = {...note, id:"chord", pitch:64};
+  assert.deepEqual(availableNotes([original], [note, chord, adjacent]), [chord, adjacent]);
+  assert.equal(original.length, 240);
+});
+
+test("zero timestamp MIDI packets fall back to the browser clock", () => {
+  const {input, dispatch} = timedInput();
+  const start = performance.now();
+  const finish = capture(input, timeMap(480, []), 0, stamp => (stamp - start) / 1000, () => "now");
+  dispatch(0, 0x90, 60, 80);
+  dispatch(0, 0x80, 60, 0);
+  assert.ok(finish()[0].length >= 1);
 });

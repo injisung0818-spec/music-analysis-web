@@ -8,13 +8,15 @@ import { type Mix, type Player } from "./synth";
 import { loadAudio, saveAudio, type Project } from "./storage";
 
 type Props = {
+  recording?: { active: boolean; remaining: number; enabled: boolean; toggle: (bars: number) => void };
   volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
   toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
   report: (text: string) => void; onReference: (seconds: number) => void;
 };
 export function Transport(p: Props) {
-  const {project, map, position} = p;
+  const {project, map, position, recording} = p;
+  const [bars, setBars] = useState(1);
   const [mix, setMix] = useState<Mix>("midi");
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState<"원음" | "스템 믹스" | "연결 음원">();
@@ -29,7 +31,7 @@ export function Transport(p: Props) {
     return () => { active = false; };
   }, [project]);
   async function change(mode: Mix, file?: File) {
-    if (loading || !p.player.current) return;
+    if (recording?.active || loading || !p.player.current) return;
     const player = p.player.current;
     setLoading(true);
     try {
@@ -59,18 +61,33 @@ export function Transport(p: Props) {
   return <section className="msBar msTransport">
     <button className="primary" aria-label={playing ? "일시정지" : "재생"} onClick={p.toggle}>{playing ? <Pause/> : <Play/>}</button>
     <button aria-label="정지" title="정지" onClick={p.stop}><Square/></button>
+    {recording && <>
+      <button className="msRecord" disabled={!recording.active && (!recording.enabled || loading)}
+        aria-label={recording.active ? "녹음 중지" : "녹음 시작"}
+        title={recording.enabled ? undefined : "내 편집본에서 MIDI 입력 장치와 트랙을 선택하세요."}
+        aria-pressed={recording.active} onClick={() => recording.toggle(bars)}>
+        {recording.active ? "■ 녹음 중지" : "● 녹음 시작"}
+      </button>
+      {recording.active ? <span role="status" className="msCounting">
+        {recording.remaining ? "카운트인 " + recording.remaining : "녹음 중"}
+      </span> : <select aria-label="카운트인" value={bars} onChange={e => setBars(Number(e.target.value))}>
+        <option value={0}>카운트인 없음</option>
+        <option value={1}>카운트인 1마디</option>
+        <option value={2}>카운트인 2마디</option>
+      </select>}
+    </>}
     <strong>{clockText(position)}</strong>
-    <input type="range" min={0} max={p.duration} step=".001" value={position} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
+    <input type="range" min={0} max={p.duration} step=".001" value={position} disabled={recording?.active} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
     <span>{clockText(p.duration)}</span>
     <MasterVolume {...p.volume}/>
     <b>{Number((6e7 / map.tempo(tick).us).toFixed(1))} BPM</b>
     <b>{meter.beats}/{meter.denominator}</b>
     <div className="msGroup">
-      {(["midi","audio","both"] as const).map(m => <button key={m} disabled={loading || (m !== "midi" && !source)}
+      {(["midi","audio","both"] as const).map(m => <button key={m} disabled={recording?.active || loading || (m !== "midi" && !source)}
         aria-pressed={m === mix} onClick={() => change(m)}>{m === "midi" ? "MIDI" : m === "audio" ? source ?? "원음" : "함께"}</button>)}
     </div>
-    <FileInput label="비교 음원 연결 · 브라우저에 저장" accept="audio/*,.wav,.mp3" read={file => change("both",file)}>
+    {!recording?.active && <FileInput label="비교 음원 연결 · 브라우저에 저장" accept="audio/*,.wav,.mp3" read={file => change("both",file)}>
       <Paperclip/>{loading ? "준비 중" : "음원 연결"}
-    </FileInput>
+    </FileInput>}
   </section>;
 }

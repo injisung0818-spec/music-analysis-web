@@ -1,3 +1,4 @@
+import { countIn } from "./recording.ts";
 import { listenForNotes } from "./live.ts";
 import { durationTicks, endOf, initialProgram, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
 import { SampleBank } from "./samples.ts";
@@ -98,6 +99,7 @@ export class Player {
   private preparing = 0;
   private origin = 0;
   private until = 0;
+  private recording = false;
   private midiDuration = 0;
   private paused = 0;
   private lanes: Lane[] = [];
@@ -115,7 +117,7 @@ export class Player {
 
   get playing() { return !!this.timer || !!this.preparing; }
   get time() {
-    return this.timer ? Math.max(this.paused, Math.min(this.until, this.context.currentTime - this.origin)) : this.paused;
+    return this.timer ? Math.max(this.paused, Math.min(this.recording ? Infinity : this.until, this.context.currentTime - this.origin)) : this.paused;
   }
 
   setVolume(volume: number) {
@@ -341,7 +343,7 @@ export class Player {
 
   private pump = () => {
     const now = this.time;
-    if (now >= this.until) { this.pause(0); return; }
+    if (!this.recording && now >= this.until) { this.pause(0); return; }
     this.preload(now);
     for (const lane of this.lanes) {
       while (lane.cursor < lane.notes.length) {
@@ -381,8 +383,42 @@ export class Player {
     });
   }
 
-  private begin(position: number) {
-    this.origin = this.context.currentTime + .024 - position;
+  startRecording(position: number, bars: number) {
+    this.pause(position);
+    this.stopPreview();
+    this.recording = true;
+    for (const lane of this.lanes) lane.cursor = lane.preload = 0;
+    const { beats, interval } = countIn(this.map, position, bars);
+    const first = this.context.currentTime + (beats ? .024 : 0);
+    for (let i = 0; i < beats; i++) {
+      const at = first + i * interval;
+      const click = this.context.createOscillator();
+      click.frequency.value = i % (beats / bars) === 0 ? 1200 : 800;
+      const gain = this.context.createGain();
+      gain.gain.setValueAtTime(.13, at);
+      gain.gain.exponentialRampToValueAtTime(.0001, at + .055);
+      click.connect(gain).connect(this.master);
+      this.schedule(click, at, at + .06);
+    }
+    const downbeat = first + beats * interval;
+    this.begin(position, downbeat);
+    // A retrigger closes and opens notes at exactly the same event timestamp.
+    let previousStamp = -1;
+    let previousPosition = 0;
+    return {
+      remaining: () => Math.max(0, Math.min(beats, Math.ceil((downbeat - this.context.currentTime) / interval))),
+      positionAt: (stamp: number) => {
+        if (stamp !== previousStamp) {
+          previousStamp = stamp;
+          previousPosition = this.context.currentTime - this.origin + (stamp - performance.now()) / 1000;
+        }
+        return previousPosition;
+      },
+    };
+  }
+
+  private begin(position: number, at = this.context.currentTime + .024) {
+    this.origin = at - position;
     if (this.original && position < this.original.duration) {
       const source = this.context.createBufferSource();
       source.buffer = this.original;
@@ -394,6 +430,7 @@ export class Player {
   }
 
   pause(position: number) {
+    this.recording = false;
     clearTimeout(this.preparing);
     this.preparing = 0;
     clearInterval(this.timer);
