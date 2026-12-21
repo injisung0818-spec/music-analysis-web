@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties } from "react";
 import { Download, Layers, Drum, Piano, Volume2, Square } from "lucide-react";
 import { clamp, clockText, colors, encodeMidi, endOf, initialProgram, type Score, type TimeMap, type Track } from "./model";
+import { VelocitySlider } from "./VelocitySlider";
 import { instruments, kits } from "./synth";
 
 export function ExportMidi({score, track, name}: {score: Score; track?: Track; name: string}) {
@@ -38,9 +39,10 @@ function NotePreview({notes, map, duration}: {notes: Track["notes"]; map: TimeMa
   ) : <span>음표 없음</span>;
 }
 
-export function Mixer({score, previewId, togglePreview, focus, choose, update, readonly, name, map, duration, position, seek}: {
+export function Mixer({score, previewId, togglePreview, focus, choose, update, adjustVelocity, readonly, name, map, duration, position, seek}: {
   score: Score; name: string; focus: string; choose: (id: string) => void; readonly: boolean;
   previewId: string; togglePreview: (track: Track) => void;
+  adjustVelocity: (track: Track, delta: number) => void;
   update: (track: Track, patch: Partial<Track>) => void;
   map: TimeMap; duration: number; position: number; seek: (seconds: number) => void;
 }) {
@@ -81,6 +83,11 @@ export function Mixer({score, previewId, togglePreview, focus, choose, update, r
             <input aria-label={t.name+" 볼륨"} disabled={readonly} type="range" min="0" max="100" value={t.volume}
               style={{accentColor:color}} onChange={e => update(t,{volume:Number(e.target.value)})}/>
             <small>{t.volume}%</small>
+          </div>
+          <div className="msTrackVelocity">
+            <span>강세 ±</span>
+            <VelocitySlider label={t.name+" 전체 강세 조절"} disabled={readonly || !t.notes.length}
+              mode="relative" value={0} apply={delta => adjustVelocity(t, delta)}/>
           </div>
           <div className="msVoice">
             <select disabled={readonly} aria-label={t.name+" 음색"} value={t.program ?? ""}

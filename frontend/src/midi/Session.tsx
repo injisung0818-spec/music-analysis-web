@@ -2,7 +2,7 @@ import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
-import { entries, replaceNotes, type Change, type Entry } from "./editing";
+import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
 import { capture, insertRecording, type RecordingTiming } from "./recording";
 import { commitEdit, travelEdit, type EditHistory, type RecordingView, type RecordingViews } from "./history";
@@ -226,6 +226,14 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     dirty.current = next !== (saved ?? project.edit);
     report("");
   }
+  function applyVelocity(scope: VelocityScope, mode: VelocityMode, value: number) {
+    if (readonly) return;
+    const next = editVelocity(edit, scope, mode, value);
+    if (next === edit) return;
+    sliding.current = false;
+    commit(next);
+    sliding.current = false;
+  }
   function travel(back: boolean) {
     if (readonly) return;
     const result = travelEdit(history, back);
@@ -333,6 +341,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       <EditorSplit arrangement={
         <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
           choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
+          adjustVelocity={(track, delta) => applyVelocity({track:track.id}, "relative", delta)}
           update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
       }>
         <section className="msMain" aria-label="피아노 롤">

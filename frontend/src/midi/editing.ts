@@ -47,3 +47,20 @@ export function replaceNotes(score: Score, changes: Map<string, Change | null>, 
   });
   return {...score, tracks};
 }
+
+export type VelocityMode = "relative" | "absolute";
+export type VelocityScope = {track: string} | {ids: Set<string>};
+
+export function editVelocity(score: Score, scope: VelocityScope, mode: VelocityMode, value: number): Score {
+  if (!Number.isInteger(value)) return score;
+  const changes = new Map<string, Change>();
+  for (const track of score.tracks) {
+    if ("track" in scope && track.id !== scope.track) continue;
+    for (const note of track.notes) {
+      if ("ids" in scope && !scope.ids.has(note.id)) continue;
+      const velocity = clamp(mode === "relative" ? note.velocity + value : value, 1, 127);
+      if (velocity !== note.velocity) changes.set(note.id, {velocity});
+    }
+  }
+  return changes.size ? replaceNotes(score, changes) : score;
+}
