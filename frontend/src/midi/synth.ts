@@ -55,6 +55,10 @@ function programAt(lane: Lane, time: number) {
   return lane.program[upper(lane.program, time) - 1]?.value ?? 0;
 }
 
+function volumeAt(lane: Lane, time: number) {
+  return lane.volume[upper(lane.volume, time) - 1]?.value ?? 1;
+}
+
 function bend(detune: AudioParam, lane: Pick<Lane, "bends">, from: number, to: number, at: number) {
   const i = upper(lane.bends, from);
   detune.setValueAtTime(lane.bends[i - 1]?.value ?? 0, at);
@@ -88,6 +92,7 @@ export class Player {
   private sources = new Set<AudioScheduledSourceNode>();
   private preview?: Preview;
   private detachInput?: () => void;
+  private held = new Map<GainNode, string>();
   private liveSources = new Set<AudioScheduledSourceNode>();
   private timer = 0;
   private preparing = 0;
@@ -142,6 +147,10 @@ export class Player {
     this.lanes = score.tracks
       .filter(t => !t.muted && (!solo || t.solo))
       .map(t => laneFor(t, map));
+    for (const [gate, target] of this.held) {
+      const lane = this.lanes.find(item => item.id === target);
+      gate.gain.setTargetAtTime(lane ? volumeAt(lane, this.time) : 0, this.context.currentTime, .01);
+    }
     if (this.playing) this.start(this.time);
     else void this.samples.ready.then(() => {
       if (!this.playing) this.preload(this.paused);
@@ -211,15 +220,17 @@ export class Player {
       // Configured lanes already exclude muted and non-solo tracks.
       const lane = this.lanes.find(item => item.id === target);
       const time = this.time;
-      const volume = lane?.volume[upper(lane.volume, time) - 1]?.value ?? 1;
-      if (!lane || !volume || this.context.state !== "running") return () => {};
+      if (!lane || this.context.state !== "running") return () => {};
       const gate = this.context.createGain();
+      gate.gain.value = volumeAt(lane, time);
       gate.connect(this.bus);
       const voice = { drums: lane.drums, bends: [], program: programAt(lane, time),
-        pitch, level: volume * velocity / 127 };
+        pitch, level: velocity / 127 };
       const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, undefined, gate);
+      if (!source) { gate.disconnect(); return () => {}; }
+      this.held.set(gate, target);
       return () => {
-        if (!source || !this.liveSources.has(source)) return;
+        if (!this.held.delete(gate)) return;
         const now = this.context.currentTime;
         gate.gain.setTargetAtTime(0, now, .005);
         source.stop(now + .03);
@@ -237,7 +248,10 @@ export class Player {
     sources.add(source);
     source.onended = () => {
       source.disconnect();
-      gate?.disconnect();
+      if (gate) {
+        this.held.delete(gate);
+        gate.disconnect();
+      }
       sources.delete(source);
       if (preview && this.preview === preview && !sources.size) this.stopPreview();
     };
@@ -338,7 +352,7 @@ export class Player {
         const end = this.map.seconds(endOf(note));
         if (end <= now || (lane.drums && start < now - .05)) continue;
         const from = Math.max(now, start);
-        const level = (lane.volume[upper(lane.volume, from) - 1]?.value ?? 1) * note.velocity / 127;
+        const level = volumeAt(lane, from) * note.velocity / 127;
         const voice = { drums: lane.drums, bends: lane.bends, pitch: note.pitch, level, program: programAt(lane, start) };
         this.sound(voice, start, from, end, this.origin + from);
       }
