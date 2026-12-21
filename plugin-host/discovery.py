@@ -1,6 +1,7 @@
 """Local-only candidate enumeration and process supervision."""
 import asyncio
 import ctypes
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -42,13 +43,15 @@ class LocalPaths:
                 with os.scandir(directory) as entries:
                     for entry in entries:
                         visited += 1
-                        if visited > 10000 or len(found) >= MAX_BUNDLES:
+                        if visited > 10000:
                             raise ValueError("limit")
                         path = Path(entry.path)
                         if not self.check(os.fsencode(path)):
                             skipped += 1
                         elif entry.is_dir(follow_symlinks=False):
                             if path.suffix.lower() == ".vst3":
+                                if len(found) >= MAX_BUNDLES:
+                                    raise ValueError("limit")
                                 found.append(path)
                             else:
                                 pending.append(path)
@@ -63,6 +66,7 @@ async def run_child(command, timeout=10):
         *command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home())}, cwd="/",
         start_new_session=True, limit=MAX_RESULT)
+    finished = False
     try:
         async with asyncio.timeout(timeout):
             try:
@@ -71,16 +75,18 @@ async def run_child(command, timeout=10):
             except asyncio.IncompleteReadError as eof:
                 data = eof.partial
             await child.wait()
+            finished = True
     except TimeoutError:
         return None, "timeout"
     finally:
-        if child.returncode is None:
-            try:
+        if not finished:
+            with suppress(ProcessLookupError):
                 os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            await child.stdout.read()
-            await child.wait()
+            with suppress(TimeoutError):
+                async with asyncio.timeout(1):
+                    while await child.stdout.read(8192):
+                        pass
+                    await child.wait()
     if child.returncode:
         return None, "crash" if child.returncode < 0 else "invalid"
     try:
@@ -154,7 +160,8 @@ class Discovery:
                     duplicates.add(cid)
                 classes[cid] = item
             state["done"] += 1
-            yield {"type": "progress", **state, "error": error}
+            yield {"type": "progress", **state, "error": error,
+                   "candidate": bundle.name[:128] if error else None}
         # Never silently choose between installations advertising the same ID.
         result = [item for cid, item in classes.items() if cid not in duplicates]
         yield {"type": "complete", **state, "duplicates": len(duplicates), "items": result}

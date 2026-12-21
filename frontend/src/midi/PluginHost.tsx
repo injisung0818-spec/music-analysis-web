@@ -32,9 +32,16 @@ export function usePluginHost() {
     field.value = "";
     close();
     setCatalog({...offline, phase:"connecting", message:"인증 중…"});
-    const socket = new WebSocket("ws://127.0.0.1:18333/plugins");
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket("ws://127.0.0.1:18333/plugins");
+    } catch {
+      setCatalog({...offline, message:"브라우저에서 로컬 연결을 허용하지 않았습니다."});
+      return;
+    }
     const conn: Connection = {socket, token:"", id:1, state:offline};
     current.current = conn;
+    const deadline = window.setTimeout(() => socket.close(), 10000);
     socket.onopen = () => {
       if (current.current !== conn) return;
       socket.send(JSON.stringify({v:1, id:1, type:"pair", code}));
@@ -47,6 +54,7 @@ export function usePluginHost() {
         if (!conn.token) {
           if (msg.v !== 1 || msg.id !== 1 || msg.type !== "ready" || !msg.formats.includes("macOS-arm64-vst3")
             || typeof msg.session !== "string" || !msg.session) throw Error();
+          window.clearTimeout(deadline);
           conn.token = msg.session;
           setCatalog({...offline, phase:"ready", message:"연결됨 · 허용한 폴더에서 악기를 검색하세요."});
         } else {
@@ -59,6 +67,7 @@ export function usePluginHost() {
       }
     };
     socket.onclose = e => {
+      window.clearTimeout(deadline);
       code = "";
       if (current.current !== conn) return;
       current.current = undefined;

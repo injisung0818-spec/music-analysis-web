@@ -28,7 +28,7 @@ export function receive(state: Catalog, expected: number, event: Record<string, 
     case "progress": {
       const issue = event.error && typeof event.error === "string" ? issues[event.error] : "";
       return {...state, phase:"scanning", message:`검색 중 ${event.done} / ${event.total}`,
-        failures: issue ? [...state.failures, `${event.done}번 · ${issue}`] : state.failures};
+        failures: issue ? [...state.failures, `${event.done}번 ${event.candidate ?? ""} · ${issue}`] : state.failures};
     }
     case "complete": {
       const items = pluginList(event.items);

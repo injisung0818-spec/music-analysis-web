@@ -15,7 +15,6 @@ from websockets.exceptions import ConnectionClosed
 from discovery import Discovery, ROOTS, SCANNER
 
 PORT = 18333
-ADDRESS = f"127.0.0.1:{PORT}"
 ORIGINS = ("http://localhost:8282", "http://127.0.0.1:8282", "http://127.0.0.1:18334")
 
 
@@ -51,7 +50,8 @@ class Manager:
         self.display(self.code)
 
     def upgrade(self, socket, req):
-        if (req.path != "/plugins" or req.headers.get_all("Host") != [ADDRESS]
+        address = f"127.0.0.1:{socket.local_address[1]}"
+        if (req.path != "/plugins" or req.headers.get_all("Host") != [address]
                 or req.headers.get_all("Origin") != [self.origin]
                 or socket.remote_address[0] != "127.0.0.1"):
             return socket.respond(HTTPStatus.FORBIDDEN, "Forbidden")
@@ -129,11 +129,11 @@ class Manager:
             if authenticated:
                 self.issue()
 
-    def server(self):
+    def server(self, port=PORT):
         # Do not let library diagnostics log HTTP headers or WebSocket frames.
         logger = logging.getLogger("plugin-host")
         logger.disabled = True
-        return serve(self.handle, "127.0.0.1", PORT, process_request=self.upgrade,
+        return serve(self.handle, "127.0.0.1", port, process_request=self.upgrade,
                      origins=[self.origin], compression=None, max_size=1024, max_queue=4,
                      open_timeout=5, close_timeout=2, ping_interval=10, ping_timeout=10,
                      server_header=None, logger=logger)
