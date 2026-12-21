@@ -129,7 +129,14 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 **Live keyboard playback** — Open a MIDI file and click a track name or lane. In **전체 합주** (All tracks), use the piano roll’s **음표 추가 트랙** (Add notes to track) selector. The arrow in the header points to the target track. If **연주 소리 켜기** (Enable live audio) appears, click it to start audio.
 
-Play chords or repeat notes while the song plays. All input channels use the target track’s instrument. Drum tracks use the GM drum map. Velocity, track volume, mute, solo and master volume apply. Switching devices or target tracks releases held notes. Live playing does not record notes or change the edited score.
+Play chords or repeat notes while the song plays. All input channels use the target track’s instrument. Drum tracks use the GM drum map. Velocity, track volume, mute, solo and master volume apply. Switching devices or target tracks releases held notes. Playing before recording starts leaves the score unchanged.
+
+**Recording a MIDI keyboard**
+
+1. In **내 편집본** (My edit), select an input device and target track, then move the playhead to the starting position.
+2. Choose no count-in, one bar or two bars under **카운트인** and click **녹음 시작** (Start recording). The clicks follow the time signature and BPM at the starting position. The display counts down the remaining beats. Keys pressed during the count-in are ignored. Click **녹음 중지** (Stop recording) during the count-in to cancel.
+3. Play when **녹음 중** (Recording) appears. Recording continues past the end of the song. Click **녹음 중지** to finish held notes and add the take to the piano roll. Switching or disconnecting the input device or changing the target track also ends the take on its original track.
+4. Check the selected notes’ start ticks, lengths and velocities. Click **저장** (Save) or **전체 MIDI** (Export all tracks). Timing follows tempo changes without grid snapping. Existing notes are preserved. The editor reports how many new notes it skipped because they overlapped the same pitch on the same track.
 
 Run `npm --prefix frontend ci` from the repository root, then restart the development server or rebuild. Editing and Web Audio playback run in the browser. Once the samples are installed, playback works offline without an external inference API.
 
