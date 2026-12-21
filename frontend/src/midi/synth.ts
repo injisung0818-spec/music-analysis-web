@@ -1,3 +1,4 @@
+import { listenForNotes } from "./live.ts";
 import { durationTicks, endOf, initialProgram, performanceEvents, type Note, type Score, type TimeMap, type Track } from "./model.ts";
 import { SampleBank } from "./samples.ts";
 
@@ -17,12 +18,13 @@ type Preview = {
 };
 type Voice = { drums: boolean; bends: Point[]; pitch: number; level: number; program: number };
 type Lane = {
+  id: string;
   notes: Note[]; cursor: number; preload: number; drums: boolean;
   program: Point[]; bends: Point[]; volume: Point[];
 };
 
 function laneFor(track: Track, map: TimeMap): Lane {
-  const lane: Lane = {notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
+  const lane: Lane = {id: track.id, notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
     program: [], bends: [], volume: []};
   let rpnMSB = 127, rpnLSB = 127, range = 2;
   for (const {event, tick} of performanceEvents(track)) {
@@ -85,6 +87,8 @@ export class Player {
   private noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
   private sources = new Set<AudioScheduledSourceNode>();
   private preview?: Preview;
+  private detachInput?: () => void;
+  private liveSources = new Set<AudioScheduledSourceNode>();
   private timer = 0;
   private preparing = 0;
   private origin = 0;
@@ -201,25 +205,54 @@ export class Player {
     }
   }
 
-  private schedule(source: AudioScheduledSourceNode, start: number, stop: number, offset = 0, preview?: Preview) {
-    const sources = preview?.sources ?? this.sources;
+  connectInput(input: MIDIInput, target: string) {
+    this.detachInput?.();
+    const detach = listenForNotes(input, (pitch, velocity) => {
+      // Configured lanes already exclude muted and non-solo tracks.
+      const lane = this.lanes.find(item => item.id === target);
+      const time = this.time;
+      const volume = lane?.volume[upper(lane.volume, time) - 1]?.value ?? 1;
+      if (!lane || !volume || this.context.state !== "running") return () => {};
+      const gate = this.context.createGain();
+      gate.connect(this.bus);
+      const voice = { drums: lane.drums, bends: [], program: programAt(lane, time),
+        pitch, level: volume * velocity / 127 };
+      const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, undefined, gate);
+      return () => {
+        if (!source || !this.liveSources.has(source)) return;
+        const now = this.context.currentTime;
+        gate.gain.setTargetAtTime(0, now, .005);
+        source.stop(now + .03);
+      };
+    });
+    this.detachInput = detach;
+    return () => {
+      detach();
+      if (this.detachInput === detach) this.detachInput = undefined;
+    };
+  }
+
+  private schedule(source: AudioScheduledSourceNode, start: number, stop: number, offset = 0, preview?: Preview, gate?: GainNode) {
+    const sources = gate ? this.liveSources : preview?.sources ?? this.sources;
     sources.add(source);
     source.onended = () => {
       source.disconnect();
+      gate?.disconnect();
       sources.delete(source);
       if (preview && this.preview === preview && !sources.size) this.stopPreview();
     };
     if (source instanceof AudioBufferSourceNode) source.start(start, offset);
     else source.start(start);
-    source.stop(stop);
+    if (Number.isFinite(stop)) source.stop(stop);
+    return source;
   }
 
-  private sound(lane: Voice, start: number, from: number, to: number, at: number, preview?: Preview) {
+  private sound(lane: Voice, start: number, from: number, to: number, at: number, preview?: Preview, gate?: GainNode) {
     const ctx = this.context;
     const { pitch, level, program } = lane;
     const gain = ctx.createGain();
     // Audition independently of the song's mute/solo and reference mix.
-    gain.connect(preview ? this.master : this.bus);
+    gain.connect(gate ?? (preview ? this.master : this.bus));
     const end = at + Math.max(.008, to - from);
     const sample = this.samples.request(program, lane.drums, pitch);
     const clip = sample?.entry.clip;
@@ -239,11 +272,12 @@ export class Player {
       const release = lane.drums ? .12 : .05;
       gain.gain.setValueAtTime(0, at);
       gain.gain.linearRampToValueAtTime(peak, at + .001);
-      gain.gain.setValueAtTime(peak, end);
-      gain.gain.linearRampToValueAtTime(0, end + release);
+      if (!gate) {
+        gain.gain.setValueAtTime(peak, end);
+        gain.gain.linearRampToValueAtTime(0, end + release);
+      }
       source.connect(gain);
-      this.schedule(source, at, end + release, offset, preview);
-      return;
+      return this.schedule(source, at, end + release, offset, preview, gate);
     }
     const filter = ctx.createBiquadFilter();
     filter.connect(gain);
@@ -265,14 +299,13 @@ export class Player {
         drum.frequency.setValueAtTime(kick ? 150 : 240 + (pitch - 41) * 20, at);
         drum.frequency.exponentialRampToValueAtTime(kick ? 46 : 92 + (pitch - 41) * 14, at + .07);
         drum.connect(filter);
-        this.schedule(drum, at, tail, 0, preview);
+        return this.schedule(drum, at, tail, 0, preview, gate);
       } else {
         const noise = ctx.createBufferSource();
         noise.buffer = this.noise;
         noise.connect(filter);
-        this.schedule(noise, at, tail, 0, preview);
+        return this.schedule(noise, at, tail, 0, preview, gate);
       }
-      return;
     }
     const [type, rise, sustain, cutoff] = voice(program);
     const osc = ctx.createOscillator();
@@ -283,10 +316,13 @@ export class Player {
     const peak = Math.max(.00001, level * (type === "square" ? .085 : .14));
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(peak, Math.min(at + rise, end));
-    gain.gain.exponentialRampToValueAtTime(peak * sustain, end);
-    gain.gain.linearRampToValueAtTime(0, end + .035);
+    if (gate) gain.gain.setTargetAtTime(peak * sustain, at + rise, .35);
+    else {
+      gain.gain.exponentialRampToValueAtTime(peak * sustain, end);
+      gain.gain.linearRampToValueAtTime(0, end + .035);
+    }
     osc.connect(filter);
-    this.schedule(osc, at, end + .04, 0, preview);
+    return this.schedule(osc, at, end + .04, 0, preview, gate);
   }
 
   private pump = () => {
@@ -354,6 +390,9 @@ export class Player {
   }
 
   close() {
+    this.detachInput?.();
+    for (const source of this.liveSources) { source.stop(); source.disconnect(); }
+    this.liveSources.clear();
     this.stopPreview();
     this.pause(0);
     this.lanes = [];
