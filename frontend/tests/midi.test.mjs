@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { writeMidi, parseMidi } from "midi-file";
 import { decodeMidi, encodeMidi, performanceEvents, snap, timeMap } from "../src/midi/model.ts";
-import { dragChanges, entries, replaceNotes } from "../src/midi/editing.ts";
+import { dragChanges, editVelocity, entries, replaceNotes } from "../src/midi/editing.ts";
 import { requestInputs, updateInputs, watchInputs } from "../src/midi/inputs.ts";
 import { listenForNotes } from "../src/midi/live.ts";
 import { availableNotes, capture, countIn, insertRecording, timeRecording } from "../src/midi/recording.ts";
@@ -359,4 +359,68 @@ test("one recording is one history entry even after a slider edit, redo reuses t
   const file = encodeMidi(redo.history.edit);
   assert.deepEqual(notes(decodeMidi(file.buffer).tracks[0]), notes(result.score.tracks[0]));
   assert.deepEqual(result.score.tracks[0].notes.slice(-2).map(n => n.start), [640,640]);
+});
+
+function dynamicScore() {
+  const score = midi();
+  return replaceNotes(score, new Map(), [8, 65, 120].map((velocity, i) => ({
+    track: score.tracks[0].id, note: {...played("dynamic-" + i, 600 + 120 * i), velocity},
+  })));
+}
+
+const velocities = score => score.tracks[0].notes.map(note => note.velocity);
+
+test("track velocity offsets preserve dynamics, clamp at MIDI limits and isolate other tracks", () => {
+  const score = dynamicScore();
+  const scope = {track: score.tracks[0].id};
+  const louder = editVelocity(score, scope, "relative", 12);
+  assert.deepEqual(velocities(louder), [109, 20, 77, 127]);
+  assert.deepEqual(velocities(editVelocity(score, scope, "relative", -20)), [77, 1, 45, 100]);
+  assert.deepEqual(velocities(score), [97, 8, 65, 120]);
+  assert.equal(louder.tracks[1], score.tracks[1]);
+  assert.equal(louder.tracks[0].volume, score.tracks[0].volume);
+  assert.deepEqual(louder.tracks[0].notes.map(({velocity, ...rest}) => rest),
+    score.tracks[0].notes.map(({velocity, ...rest}) => rest));
+  assert.equal(editVelocity(score, scope, "relative", 0), score);
+  assert.equal(editVelocity(score, scope, "relative", NaN), score);
+});
+
+test("mixed selection supports absolute and relative velocity and each batch undoes in one step", () => {
+  const score = dynamicScore();
+  const both = {ids: new Set(["dynamic-0", "dynamic-1"])};
+  const track = editVelocity(score, {track:score.tracks[0].id}, "relative", 5);
+  const offset = editVelocity(track, both, "relative", -15);
+  assert.deepEqual(velocities(offset), [102, 1, 55, 125]);
+  const fixed = editVelocity(offset, both, "absolute", 91);
+  assert.deepEqual(velocities(fixed), [102, 91, 91, 125]);
+  assert.equal(editVelocity(fixed, both, "absolute", 91), fixed);
+  assert.deepEqual(velocities(editVelocity(fixed, both, "absolute", 0)), [102, 1, 1, 125]);
+  assert.deepEqual(velocities(editVelocity(fixed, both, "absolute", 128)), [102, 127, 127, 125]);
+  let history = {edit:score, past:[], future:[]};
+  for (const edit of [track, offset, fixed]) history = commitEdit(history, edit, false);
+  for (const expected of [offset, track, score]) {
+    history = travelEdit(history, true).history;
+    assert.equal(history.edit, expected);
+  }
+  for (const expected of [track, offset, fixed]) {
+    history = travelEdit(history, false).history;
+    assert.equal(history.edit, expected);
+  }
+});
+
+test("volume writes CC7 independently of edited Note On velocity in ensemble and track exports", () => {
+  const score = dynamicScore();
+  const track = score.tracks[0];
+  const edited = editVelocity(score, {track:track.id}, "relative", 12);
+  const mixed = {...edited, tracks:[{...edited.tracks[0], volume:50, muted:true}, edited.tracks[1]]};
+  for (const only of [undefined, track.id]) {
+    const bytes = encodeMidi(mixed, only);
+    const channel = parseMidi(bytes).tracks[1];
+    assert.deepEqual(channel.filter(e => e.type === "noteOn").map(e => e.velocity), [109,20,77,127]);
+    // The imported track starts at CC7 88. The 50% mixer setting scales it to 44.
+    assert.ok(channel.some(e => e.type === "controller" && e.controllerType === 7 && e.value === 44));
+    const reopened = decodeMidi(bytes.buffer);
+    assert.deepEqual(notes(reopened.tracks[0]), notes(edited.tracks[0]));
+    if (!only) assert.deepEqual(notes(reopened.tracks[1]), notes(score.tracks[1]));
+  }
 });

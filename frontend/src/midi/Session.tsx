@@ -2,7 +2,7 @@ import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
-import { entries, replaceNotes, type Change, type Entry } from "./editing";
+import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
 import { capture, insertRecording, type RecordingTiming } from "./recording";
 import { commitEdit, travelEdit, type EditHistory, type RecordingView, type RecordingViews } from "./history";
@@ -11,6 +11,7 @@ import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
 import { Transport } from "./Transport";
 import { ExportMidi, Mixer } from "./Mixer";
+import { VelocitySlider } from "./VelocitySlider";
 import { EditorSplit } from "./EditorSplit";
 
 type Props = {
@@ -219,12 +220,18 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   }
   // Continuous range input should be undone as one gesture.
   const sliding = useRef(false);
-  function commit(next: Score, views?: RecordingViews) {
+  function commit(next: Score, views?: RecordingViews, volumeGesture = false) {
     if (original || take.current) return;
-    setHistory(commitEdit(history, next, sliding.current, views));
-    sliding.current = !views && document.activeElement instanceof HTMLInputElement && document.activeElement.type === "range";
+    setHistory(commitEdit(history, next, volumeGesture && sliding.current, views));
+    sliding.current = volumeGesture;
     dirty.current = next !== (saved ?? project.edit);
     report("");
+  }
+  function applyVelocity(scope: VelocityScope, mode: VelocityMode, value: number) {
+    if (readonly) return;
+    const next = editVelocity(edit, scope, mode, value);
+    if (next === edit) return;
+    commit(next);
   }
   function travel(back: boolean) {
     if (readonly) return;
@@ -279,9 +286,12 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).matches("input,select,textarea") || e.isComposing) return;
+      if (e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
+      const control = e.target as HTMLElement;
+      const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
+      if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
@@ -303,7 +313,17 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const version = (original: boolean) => {
     setOriginal(original); select(new Set()); setDraw(false); report("");
   };
-  const velocity = (value: number) => change(new Map([...ids].map(id => [id, {velocity:value}])));
+  const [velocityMode, setVelocityMode] = useState<VelocityMode>("absolute");
+  const relative = velocityMode === "relative";
+  const velocity = (value: number) => applyVelocity({ids}, velocityMode, value);
+  const range = useMemo(() => {
+    let low = 127, high = 1;
+    for (const {note} of selected) {
+      low = Math.min(low, note.velocity);
+      high = Math.max(high, note.velocity);
+    }
+    return { low, high, mixed: low !== high };
+  }, [selected]);
   const focusedTrack = score.tracks.find(t => t.id === focus);
   const singleOff = readonly || selected.length !== 1;
   return <>
@@ -333,7 +353,8 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       <EditorSplit arrangement={
         <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
           choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
-          update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)})}/>
+          adjustVelocity={(track, delta) => applyVelocity({track:track.id}, "relative", delta)}
+          update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)}, undefined, patch.volume !== undefined)}/>
       }>
         <section className="msMain" aria-label="피아노 롤">
           <div className="msBar msTools">
@@ -374,10 +395,21 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
                 apply={start => change(new Map([[first.id,{start}]]))}/>
               <Field label="길이 틱" value={first.length} min={1} max={0xffffff} disabled={singleOff}
                 apply={length => change(new Map([[first.id,{length}]]))}/>
-              <Field label="Velocity" value={first.velocity} min={1} max={127} disabled={readonly} mixed={selected.some(x => x.note.velocity !== first.velocity)} apply={velocity}/>
-              <input type="range" min={1} max={127} aria-label="선택 음표 강세" value={first.velocity} disabled={readonly} onChange={e => velocity(Number(e.target.value))}/>
+              <div className="msSelectionVelocity">
+                <span>{range.mixed ? `강세 혼합 ${range.low}–${range.high}` : `강세 ${first.velocity}`}</span>
+                <select aria-label="강세 적용 방식" value={velocityMode} disabled={readonly}
+                  onChange={e => setVelocityMode(e.target.value === "relative" ? "relative" : "absolute")}>
+                  <option value="absolute">절대값</option>
+                  <option value="relative">상대값 ±</option>
+                </select>
+                <Field key={velocityMode} label={relative ? "변화량" : "Velocity"} value={relative ? 0 : first.velocity}
+                  min={relative ? -126 : 1} max={relative ? 126 : 127} disabled={readonly}
+                  mixed={!relative && range.mixed} apply={velocity}/>
+                <VelocitySlider label="선택 음표 강세" idleText={!relative && range.mixed ? "혼합" : undefined} mode={velocityMode} value={first.velocity}
+                  disabled={readonly} apply={velocity}/>
+              </div>
             </> : <span>{recording ? "녹음을 중지하면 연주한 음표가 추가됩니다." : readonly ? "원본은 읽기 전용입니다. 내 편집본에서 수정하세요." :
-              "더블클릭으로 추가 · 드래그로 이동 및 영역 선택 · 양끝으로 길이 조절 · Shift로 다중 선택"}</span>}
+              "볼륨은 트랙 전체 음량을, 강세는 각 음표의 Velocity를 바꿉니다. · 더블클릭으로 추가 · Shift로 다중 선택"}</span>}
             <small>{score.ppq} PPQ</small>
           </footer>
         </section>

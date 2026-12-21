@@ -141,3 +141,12 @@
 .msBar .msLive {flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--aqua)}
 .msTransport .msRecord,.msTransport .msCounting {color:#ff979e}
 .msTransport .msRecord[aria-pressed=true] {color:white;background:#ac2942;border-color:#cd475d}
+
+.msTrackVelocity {min-height:21px}
+.msVelocityValue {color:var(--aqua);font-size:12px;min-width:4ch;text-align:right}
+.msSelectionVelocity {display:flex;align-items:center;gap:8px;flex:none}
+.msSelectionVelocity input[type=range] {width:110px}
+.msSelectionVelocity input[type=number] {width:70px}
+.msSelectionVelocity span {color:var(--aqua)}
+.msTrackVelocity .msVelocityValue {min-width:7ch}
+.msTrackControls input[type=range] {width:0}
