@@ -125,6 +125,8 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 ### MIDI mode and piano roll
 
+MIDI playback currently uses Web Audio in the browser. Native instrument hosting is still in the design phase. [Local VST3 and Audio Units host research and validation plan (Korean)](docs/vst3-au-host-research.md)
+
 **USB MIDI keyboard setup** — Open the app in Chrome over HTTPS or localhost. In MIDI mode, click **MIDI 입력 검색** (Search MIDI inputs), allow MIDI access, then choose your keyboard under **MIDI 입력 선택** (Select MIDI input). The list updates automatically. Select the keyboard again after unplugging it or leaving MIDI mode. If you denied access, allow MIDI in site settings and click **MIDI 재시도** (Retry MIDI). File editing works without permission or a device.
 
 **Live keyboard playback** — Open a MIDI file and click a track name or lane. In **전체 합주** (All tracks), use the piano roll’s **음표 추가 트랙** (Add notes to track) selector. The arrow in the header points to the target track. If **연주 소리 켜기** (Enable live audio) appears, click it to start audio.
