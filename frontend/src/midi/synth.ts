@@ -160,7 +160,8 @@ export class Player {
       .map(t => laneFor(t, map));
     for (const [id, {route}] of this.plugins) {
       const track = score.tracks.find(t => t.id === id);
-      if (track?.plugin?.cid !== route.state.cid) this.disablePlugin(id, false, false);
+      if (track?.plugin?.cid !== route.state.cid || track.events.some(e => e.event.type === "pitchBend") ||
+          track.notes.some(n => n.bends.length)) this.disablePlugin(id, false, false);
       else this.pluginVolume(id, route);
     }
     for (const [gate, target] of this.held) {

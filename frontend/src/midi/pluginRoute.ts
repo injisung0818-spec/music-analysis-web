@@ -13,6 +13,7 @@ export class PluginRoute {
   private node?: AudioWorkletNode;
   private timeout = 0;
   private closed = false;
+  private generation = 1;
   private serial = 0;
   private context: AudioContext;
   private report: (state: RouteState) => void;
@@ -72,7 +73,12 @@ export class PluginRoute {
 
   key(event: KeyEvent) { this.worker?.postMessage({type:"key", event}); }
   nextId() { return ++this.serial; }
-  reset() { if (this.state.phase === "active") this.worker?.postMessage({type:"reset"}); }
+  reset() {
+    if (this.state.phase !== "active") return;
+    // Invalidate buffered sound immediately, even if the worker is busy.
+    this.node?.port.postMessage({generation:++this.generation});
+    this.worker?.postMessage({type:"reset"});
+  }
 
   close() {
     this.closed = true;

@@ -13,6 +13,10 @@ class PluginOutput extends AudioWorkletProcessor {
     this.started = false;
     this.port.onmessage = e => {
       if (e.data === "close") { this.closed = true; this.channel?.close(); return; }
+      if (e.data.generation) {
+        if (e.data.generation > this.generation) this.waiting = e.data.generation;
+        return;
+      }
       this.channel = e.data;
       this.channel.onmessage = ({data}) => this.receive(data);
     };
@@ -34,7 +38,7 @@ class PluginOutput extends AudioWorkletProcessor {
 
   process(_, [output]) {
     if (this.closed) return false;
-    if (!this.channel) return true;
+    if (!this.channel || this.waiting > this.generation) return true;
     const end = currentFrame + output[0].length;
     if (!this.request) this.first = this.request = Math.ceil(currentFrame / this.block + this.ahead) * this.block;
     while (this.request < end + this.ahead * this.block) {

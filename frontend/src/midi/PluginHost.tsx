@@ -157,6 +157,8 @@ export function PluginChoice({track, disabled, choose}: {
   const active = state?.phase === "active";
   const enabled = active || state?.phase === "loading";
   const label = enabled ? "비활성화" : "활성화";
+  const bends = selected && (track.events.some(e => e.event.type === "pitchBend") ||
+    track.notes.some(note => note.bends.length));
   const unavailable = selected && !items.some(item => item.cid === selected.cid);
   const reason = phase === "complete" ? "누락" : phase === "offline" ? "연결 끊김" : "미확인";
   return <div className="msPlugin">
@@ -169,9 +171,9 @@ export function PluginChoice({track, disabled, choose}: {
       {items.map(item => <option key={item.cid} value={item.cid}>{item.name} · {item.cid}</option>)}
     </select>
     <span title={active ? `악기 지연 ${state.latency} 프레임 · 누락 ${state.gaps}/${state.total} 블록` : undefined}>
-      {active ? "VST3 출력" : enabled ? "준비 중 · 기본" : state?.phase === "failed" ? "오류 · 기본 음색" : "기본 음색"}
+      {bends ? "피치 벤드 · 기본" : active ? "VST3 출력" : enabled ? "준비 중 · 기본" : state?.phase === "failed" ? "오류 · 기본 음색" : "기본 음색"}
     </span>
-    {selected && <button disabled={disabled || (!enabled && (!ticket || unavailable))}
+    {selected && <button disabled={disabled || (!enabled && (!ticket || unavailable || !!bends))}
       aria-label={track.name+" 가상악기 "+label} onClick={() => toggle(track)}>{label}</button>}
   </div>;
 }
