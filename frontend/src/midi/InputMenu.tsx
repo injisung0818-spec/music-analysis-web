@@ -27,14 +27,15 @@ export function useInputMenu() {
 
   if (typeof access !== "object") {
     const pending = access === "pending";
-    return <>
+    return { input: undefined, menu: <>
       {access !== "unsupported" && access !== "insecure" &&
         <button disabled={pending} onClick={search}><Cable/>{pending ? "검색 중…" : access ? "MIDI 재시도" : "MIDI 입력 검색"}</button>}
       <span role="status">{access && !pending && messages[access]}</span>
-    </>;
+    </> };
   }
 
-  return <div className="msInput">
+  const input = inputs.find(device => device.id === selected);
+  return { input, menu: <div className="msInput">
     <Cable size={16} aria-hidden/>
     <select aria-label="MIDI 입력 장치" disabled={!inputs.length} value={selected}
       onChange={event => setSelection({ inputs, selected: event.target.value, lost: false })}>
@@ -44,5 +45,5 @@ export function useInputMenu() {
       </option>)}
     </select>
     <span role="status">{lost && "선택 장치 해제됨 · "}{inputs.length ? inputs.length + "대 연결" : "연결 대기"}</span>
-  </div>;
+  </div> };
 }
