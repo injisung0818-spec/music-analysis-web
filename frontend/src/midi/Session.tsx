@@ -4,7 +4,7 @@ import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Re
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save } from "./storage";
-import { availableNotes, capture } from "./recording";
+import { availableNotes, capture, timeRecording, type RecordingTiming } from "./recording";
 import { Player } from "./synth";
 import { PianoRoll } from "./PianoRoll";
 import { Modes } from "./Controls";
@@ -48,7 +48,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const [remaining, setRemaining] = useState(0);
   const take = useRef<{
     input: MIDIInput; track: Track; finish: ReturnType<typeof capture>;
-    remaining: () => number; wasDirty: boolean;
+    remaining: () => number; wasDirty: boolean; gridStep: number;
   }>();
   const readonly = original || recording;
   const score = original ? project.original : edit;
@@ -86,7 +86,8 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       setPlaying(false);
     }
   }, [position, duration]);
-  const step = magnet ? score.ppq / grids[grid] : 0;
+  const gridStep = score.ppq / grids[grid];
+  const step = magnet ? gridStep : 0;
   const first = selected[0]?.note;
 
   useEffect(() => {
@@ -150,7 +151,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     if (!current) return;
     take.current = undefined;
     const engine = player.current!;
-    const notes = current.finish();
+    const notes = timeRecording(current.finish(), map, current.gridStep);
     const time = engine.time;
     engine.pause(time);
     setPosition(time);
@@ -167,7 +168,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       report("같은 높이의 음이 겹쳐 녹음 음표 " + (notes.length - accepted.length) + "개를 제외했습니다.");
   }
 
-  function toggleRecording(bars: number) {
+  function toggleRecording(bars: number, timing: RecordingTiming) {
     if (take.current) return stopRecording();
     if (!input || !liveTrack || original || saving) return;
     const engine = player.current!;
@@ -179,6 +180,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
     const start = engine.playing ? engine.time : position;
     const clock = engine.startRecording(start, bars);
     take.current = { input, track: liveTrack, remaining: clock.remaining, wasDirty: dirty.current,
+      gridStep: timing === "grid" ? gridStep : 0,
       finish: capture(input, map, start, clock.positionAt, newId) };
     dirty.current = true;
     report("");
@@ -315,7 +317,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
       {!recording && <ExportMidi score={score} name={project.name}/>}
     </header>
     <Transport volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
-      recording={{active: recording, remaining, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
+      recording={{active: recording, remaining, grid, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
       stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
@@ -336,7 +338,7 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
             </select>
             <i/>
             {btn("격자 맞춤", <Magnet/>, () => setMagnet(!magnet), false, magnet)}
-            <select value={grid} aria-label="격자" onChange={e => setGrid(e.target.value)}>
+            <select value={grid} disabled={recording} aria-label="격자" onChange={e => setGrid(e.target.value)}>
               {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
             </select>
             <i/>

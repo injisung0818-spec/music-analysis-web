@@ -3,12 +3,13 @@ import { Paperclip, Pause, Play, Square } from "lucide-react";
 import { MasterVolume, type MasterVolumeProps } from "../MasterVolume";
 import { exportMixUrl } from "../api";
 import { clockText, type TimeMap } from "./model";
+import type { RecordingTiming } from "./recording";
 import { FileInput } from "./Controls";
 import { type Mix, type Player } from "./synth";
 import { loadAudio, saveAudio, type Project } from "./storage";
 
 type Props = {
-  recording?: { active: boolean; remaining: number; enabled: boolean; toggle: (bars: number) => void };
+  recording?: { active: boolean; remaining: number; enabled: boolean; grid: string; toggle: (bars: number, timing: RecordingTiming) => void };
   volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
   toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
@@ -16,6 +17,7 @@ type Props = {
 };
 export function Transport(p: Props) {
   const {project, map, position, recording} = p;
+  const [timing, setTiming] = useState<RecordingTiming>("original");
   const [bars, setBars] = useState(1);
   const [mix, setMix] = useState<Mix>("midi");
   const [loading, setLoading] = useState(false);
@@ -65,7 +67,7 @@ export function Transport(p: Props) {
       <button className="msRecord" disabled={!recording.active && (!recording.enabled || loading)}
         aria-label={recording.active ? "녹음 중지" : "녹음 시작"}
         title={recording.enabled ? undefined : "내 편집본에서 MIDI 입력 장치와 트랙을 선택하세요."}
-        aria-pressed={recording.active} onClick={() => recording.toggle(bars)}>
+        aria-pressed={recording.active} onClick={() => recording.toggle(bars, timing)}>
         {recording.active ? "■ 녹음 중지" : "● 녹음 시작"}
       </button>
       {recording.active ? <span role="status" className="msCounting">
@@ -75,6 +77,11 @@ export function Transport(p: Props) {
         <option value={1}>카운트인 1마디</option>
         <option value={2}>카운트인 2마디</option>
       </select>}
+      <select aria-label="녹음 타이밍" value={timing} disabled={recording.active}
+        onChange={e => setTiming(e.target.value === "grid" ? "grid" : "original")}>
+        <option value="original">원본 연주 타이밍</option>
+        <option value="grid">박자 정렬 · {recording.grid}</option>
+      </select>
     </>}
     <strong>{clockText(position)}</strong>
     <input type="range" min={0} max={p.duration} step=".001" value={position} disabled={recording?.active} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
