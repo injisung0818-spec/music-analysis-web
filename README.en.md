@@ -125,6 +125,8 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 ### MIDI mode and piano roll
 
+**USB MIDI keyboard setup** — Open the app in Chrome over HTTPS or localhost. In MIDI mode, click **MIDI 입력 검색** (Search MIDI inputs), allow MIDI access, then choose your keyboard under **MIDI 입력 선택** (Select MIDI input). The list updates automatically. Select the keyboard again after unplugging it or leaving MIDI mode. If you denied access, allow MIDI in site settings and click **MIDI 재시도** (Retry MIDI). File editing works without permission or a device. Only input selection is supported so far. Playing keys does not produce sound or record notes.
+
 Run `npm --prefix frontend ci` from the repository root, then restart the development server or rebuild. Editing and Web Audio playback run in the browser. Once the samples are installed, playback works offline without an external inference API.
 
 **Instrument sounds** are selected in the track's voice menu. Local samples cover 14 piano, guitar, bass, string and synth voices plus 47 standard GM drum hits on channel 10 (notes 35–81). Pitch and bends change playback speed. Velocity controls gain. The built-in synth plays unsupported sounds, including rock, electronic and brush kits, and any note whose sample is missing or late. Exported MIDI files contain no sample audio, so other players may sound different.
