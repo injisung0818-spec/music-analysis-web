@@ -19,3 +19,6 @@
 .msStaffNav {padding:5px 12px}
 .msStaffNav button {height:26px;font-size:12px}
 .msStaffHelp {padding:20px; color:var(--sub)}
+.msScoreOutput {padding:5px 12px; gap:6px}
+.msScoreOutput :is(button,select) {height:27px;font-size:12px}
+.msScoreOutput span[role=alert] {color:#ffba95}

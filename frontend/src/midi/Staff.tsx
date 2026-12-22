@@ -1,67 +1,12 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Accidental, Dot, Formatter, Renderer, Stave, StaveNote, StaveTie, Tuplet, Voice } from "vexflow/bravura";
+import { engrave, tempoLabel, type Point } from "./engrave";
 import type { Score, Track } from "./model";
 import { notation, type Measure, type Notation } from "./notation";
+import { printScore } from "./printScore";
+import { musicXML } from "./musicxml";
+import type { Paper } from "./printLayout";
+import type { ExportScore } from "./scoreExport";
 import "./staff.css";
-
-const names = ["c","c#","d","d#","e","f","f#","g","g#","a","a#","b"];
-const key = (pitch:number) => names[pitch%12]+"/"+(Math.floor(pitch/12)-1);
-type Point = {tick:number; x:number};
-
-function engrave(container:HTMLDivElement, bar:Measure, clef:Notation["clef"]) {
-  const renderer = new Renderer(container,Renderer.Backends.SVG);
-  const ctx = renderer.getContext();
-  const rest = clef === "treble" ? "b/4" : "d/3";
-  const notes = bar.symbols.map(symbol => {
-    const sounding = symbol.heads.length > 0;
-    const note = new StaveNote({
-      clef, auto_stem:true, keys:sounding ? symbol.heads.map(h=>key(h.pitch)) : [rest],
-      duration:String(symbol.denominator)+(symbol.dotted ? "d" : "")+(sounding ? "" : "r"),
-    });
-    if (symbol.dotted) Dot.buildAndAttach([note],{all:true});
-    return note;
-  });
-  const tuplets:Tuplet[] = [];
-  bar.symbols.forEach(({triplet},i)=>{
-    if (triplet !== undefined && triplet !== bar.symbols[i-1]?.triplet)
-      tuplets.push(new Tuplet(notes.slice(i,i+3),{num_notes:3,notes_occupied:2,bracketed:true}));
-  });
-  const voice = new Voice({num_beats:bar.beats,beat_value:bar.denominator}).setStrict(false).addTickables(notes);
-  Accidental.applyAccidentals([voice],"C");
-  const formatter = new Formatter().joinVoices([voice]);
-  const width = Math.ceil(Math.max(260,120+notes.length*38,140+formatter.preCalculateMinTotalWidth([voice])));
-  renderer.resize(width,150);
-  const stave = new Stave(8,13,width-16).addClef(clef).addTimeSignature(bar.beats+"/"+bar.denominator);
-  stave.setContext(ctx).draw();
-  formatter.formatToStave([voice],stave);
-  voice.draw(ctx,stave);
-  tuplets.forEach(t=>t.setContext(ctx).draw());
-
-  bar.symbols.forEach((symbol,i)=>symbol.heads.forEach((head,j)=>{
-    if (head.tieIn && !i)
-      new StaveTie({last_note:notes[i],last_indices:[j]}).setContext(ctx).draw();
-    if (!head.tieOut) return;
-    const target = bar.symbols[i+1]?.heads.findIndex(h=>h.id===head.id);
-    if (target === -1) return;
-    new StaveTie({first_note:notes[i],first_indices:[j],last_note:notes[i+1],last_indices:[target ?? j]})
-      .setContext(ctx).draw();
-  }));
-
-  // Include ledger lines, stems and tuplet brackets outside the normal stave.
-  const svg = container.querySelector("svg")!;
-  const box = svg.getBBox();
-  const top = Math.min(0,Math.floor(box.y)-8);
-  const height = Math.max(141,Math.ceil(box.y+box.height)+8)-top;
-  svg.setAttribute("viewBox",`0 ${top} ${width} ${height}`);
-  svg.setAttribute("height",String(height));
-  const length = bar.symbols.reduce((sum,s)=>sum+s.units,0);
-  const points:Point[] = notes.map((note,i)=>({
-    tick:bar.start+bar.symbols[i].offset/length*(bar.end-bar.start),
-    x:note.getAbsoluteX()/width*100,
-  }));
-  points.push({tick:bar.end,x:98});
-  return points;
-}
 
 const Engraving = memo(function Engraving({bar,clef,positions}:{
   bar:Measure; clef:Notation["clef"]; positions:React.MutableRefObject<Point[]>;
@@ -97,10 +42,7 @@ const Bar = memo(function Bar({bar,clef,tick,onSeek,locked}:{
   useLayoutEffect(()=>{
     if (active) cursor.current?.scrollIntoView({block:"nearest",inline:"nearest"});
   },[active,bar]);
-  const tempo = bar.tempos.map(({bpm,tick})=>{
-    const beat = 1+(tick-bar.start)/bar.beatTicks;
-    return (tick===bar.start ? "" : Number(beat.toFixed(2))+"박부터 ")+"♩ = "+Number(bpm.toFixed(2));
-  }).join("  ·  ");
+  const tempo = tempoLabel(bar);
   return <button className="msMeasure" type="button" aria-label={bar.number+"마디로 이동"}
     aria-current={active ? "location" : undefined} disabled={locked} onClick={()=>onSeek.current(bar.start)}>
     <span><b>{bar.number}</b>{tempo}</span>
@@ -111,10 +53,48 @@ const Bar = memo(function Bar({bar,clef,tick,onSeek,locked}:{
   </button>;
 });
 
+function Output({input,locked}:{input:ExportScore; locked:boolean}) {
+  const [format,setFormat] = useState<Paper>("A4");
+  const [error,setError] = useState("");
+  const [preparing,setPreparing] = useState(false);
+  const {data,track,title} = input;
+  const unavailable = !track.notes.length ? "이 트랙에는 출력할 음표가 없습니다." :
+    data.truncated ? "10,000마디를 초과해 전체 악보를 출력할 수 없습니다." :
+    locked ? "녹음을 마친 뒤 출력하세요." : "";
+  function download() {
+    setError("");
+    try {
+      const blob = new Blob([musicXML(input)],{type:"application/vnd.recordare.musicxml+xml"});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (title.replace(/\.[^.]+$/,"")+"_"+track.name).replace(/[/\:*?"<>|]/g,"_")+".musicxml";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    } catch (e) { setError(e instanceof Error ? e.message : "MusicXML 생성에 실패했습니다."); }
+  }
+  async function preview() {
+    setError("");
+    setPreparing(true);
+    try { await printScore(input,format); }
+    catch (e) { setError(e instanceof Error ? e.message : "악보 인쇄 준비에 실패했습니다."); }
+    finally { setPreparing(false); }
+  }
+  return <div className="msBar msScoreOutput">
+    <select value={format} aria-label="악보 용지" onChange={e=>setFormat(e.target.value as Paper)}>
+      <option>A4</option><option>Letter</option>
+    </select>
+    <button disabled={!!unavailable || preparing} onClick={preview}>{preparing ? "악보 준비 중…" : "PDF 인쇄"}</button>
+    <button disabled={!!unavailable} onClick={download}>MusicXML 다운로드</button>
+    <span role={error ? "alert" : "status"}>{unavailable || error ||
+      (data.approximate ? "표시용으로 정렬한 악보입니다. 원본 MIDI의 타이밍·겹음과 차이가 있습니다." :
+        "선택 트랙 전체 · 인쇄 대상에서 ‘PDF로 저장’을 선택하세요.")}</span>
+  </div>;
+}
+
 const pageSize = 16;
 
-export default function Staff({score,track,tick,seek,locked}:{
-  score:Score; track?:Track; tick:number; seek:(tick:number)=>void; locked:boolean;
+export default function Staff({title,score,track,tick,seek,locked}:{
+  title:string; score:Score; track?:Track; tick:number; seek:(tick:number)=>void; locked:boolean;
 }) {
   const data = useMemo(()=>track && notation(score,track),[score,track]);
   const paper = useRef<HTMLDivElement>(null);
@@ -128,6 +108,7 @@ export default function Staff({score,track,tick,seek,locked}:{
   if (!track || !data) return <p className="msStaffHelp">표시할 MIDI 트랙이 없습니다.</p>;
   if (track.channel===9) return <p className="msStaffHelp">채널 10은 GM 드럼입니다. 피아노 롤의 타악기 이름으로 확인하세요. 타악기 오선보는 지원하지 않습니다.</p>;
   return <>
+    <Output key={track.id} input={{title,score,track,data}} locked={locked}/>
     <div className="msStaff" key={page} ref={paper}>
       {measures.slice(page*pageSize,(page+1)*pageSize).map(bar=>
         <Bar key={bar.number} bar={bar} clef={data.clef} onSeek={onSeek} locked={locked}

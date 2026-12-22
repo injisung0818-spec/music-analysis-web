@@ -149,6 +149,13 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 - Display timing snaps to a 32nd-note grid. Groups with both internal divisions near thirds can appear as quarter through 32nd-note triplets. Very short notes and overlapping unisons are approximated. Independent voices, key-aware enharmonic spelling, pitch bends and irregular tuplets are unsupported. Conversion stops at 10,000 measures. For channel 10, use the GM percussion names in the piano roll.
 - [Notation design (Korean)](docs/midi-notation.md) · [Third-party notices](frontend/public/notation-notices.txt)
 
+**PDF and MusicXML for the selected track**
+
+- Select a track under **오선보 → 악보 트랙** (Staff → Staff track). Finish any recording first. Both formats include all measures, even when the screen shows only 16.
+- Choose **A4** or **Letter**, then **PDF 인쇄** (Print PDF). Allow pop-ups for this site if the preview does not open. Click **인쇄 / PDF 저장** (Print / Save PDF). Check the matching paper size, default scale and all pages, then select a printer or **Save as PDF**. The layout uses portrait orientation and 12 mm margins.
+- **MusicXML 다운로드** (Download MusicXML) saves a single-part .musicxml file with meter, tempo and key changes for score editors. Print uses the same accidentals as the staff view.
+- Both formats use the display timing and chord grouping described above. Original and edited MIDI data stay intact. Empty tracks, GM drums and scores exceeding 10,000 measures cannot be exported. See [export details and validation (Korean)](docs/midi-notation.md#악보-출력).
+
 **Local instrument playback on Apple Silicon Macs**
 
 In Chrome, play a VST3 instrument from the keyboard and piano roll together. This experimental feature may introduce latency and dropouts depending on the output device and system load. AU, Windows and Linux are unsupported. [Host setup and limitations](plugin-host/README.md) · [Design and validation plan (Korean)](docs/vst3-au-host-research.md)
