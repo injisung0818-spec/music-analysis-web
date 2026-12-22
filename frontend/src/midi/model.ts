@@ -8,6 +8,7 @@ export type Note = {
   bends: { fraction: number; value: number }[];
 };
 export type Track = {
+  accompaniment?: boolean;
   plugin?: Plugin;
   id: string; name: string; channel: number; notes: Note[]; events: Timed[];
   program: number | null; muted: boolean; solo: boolean; volume: number;
