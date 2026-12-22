@@ -140,6 +140,15 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 ### MIDI mode and piano roll
 
+**Staff notation by track**
+
+- In MIDI mode, select **오선보** (Staff) below the mixer. Pick one instrument from **악보 트랙** (Staff track) or the mixer, including a generated chord accompaniment. Playback follows the existing mute and solo settings.
+- The blue line follows playback. Click a measure to seek to its start, except during recording. Measures wrap by available width, with up to 16 per page. Use **이전** (Previous), **다음** (Next) and **현재 마디** (Current measure) to navigate.
+- The staff is read-only. Edit notes in **피아노 롤** (Piano roll) and switch back to see the changes. Switching views retains the transport position, selected notes, edit history and MIDI export data.
+- Each track uses one treble or bass clef based on its register. The display supports single notes, chords, rests, dots, ties, ledger lines, sharps and naturals. Meter changes start new measures. The header shows quarter-note BPM and tempo changes within the measure. Rests complete the last bar.
+- Display timing snaps to a 32nd-note grid. Groups with both internal divisions near thirds can appear as quarter through 32nd-note triplets. Very short notes and overlapping unisons are approximated. Independent voices, key-aware enharmonic spelling, pitch bends and irregular tuplets are unsupported. Conversion stops at 10,000 measures. For channel 10, use the GM percussion names in the piano roll.
+- [Notation design (Korean)](docs/midi-notation.md) · [Third-party notices](frontend/public/notation-notices.txt)
+
 **Local instrument playback on Apple Silicon Macs**
 
 In Chrome, play a VST3 instrument from the keyboard and piano roll together. This experimental feature may introduce latency and dropouts depending on the output device and system load. AU, Windows and Linux are unsupported. [Host setup and limitations](plugin-host/README.md) · [Design and validation plan (Korean)](docs/vst3-au-host-research.md)

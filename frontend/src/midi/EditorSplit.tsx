@@ -43,9 +43,9 @@ export function EditorSplit({arrangement, children}: {arrangement: ReactNode; ch
       {arrangement}
     </div>
     <div className="msSplitHandle" role="separator" tabIndex={0} aria-orientation="horizontal"
-      aria-label="피아노 롤 크기 조절" aria-controls={upperId}
+      aria-label="MIDI 보기 크기 조절" aria-controls={upperId}
       aria-valuemin={min} aria-valuemax={max} aria-valuenow={height ?? trackHeight}
-      title="위아래로 끌어 피아노 롤 크기 조절"
+      title="위아래로 끌어 MIDI 보기 크기 조절"
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
         event.currentTarget.focus({preventScroll: true});
