@@ -98,7 +98,7 @@ const Bar = memo(function Bar({bar,clef,tick,onSeek,locked}:{
     if (active) cursor.current?.scrollIntoView({block:"nearest",inline:"nearest"});
   },[active,bar]);
   const tempo = bar.tempos.map(({bpm,tick})=>{
-    const beat = 1+(tick-bar.start)/(bar.end-bar.start)*bar.beats;
+    const beat = 1+(tick-bar.start)/bar.beatTicks;
     return (tick===bar.start ? "" : Number(beat.toFixed(2))+"박부터 ")+"♩ = "+Number(bpm.toFixed(2));
   }).join("  ·  ");
   return <button className="msMeasure" type="button" aria-label={bar.number+"마디로 이동"}
@@ -117,6 +117,7 @@ export default function Staff({score,track,tick,seek,locked}:{
   score:Score; track?:Track; tick:number; seek:(tick:number)=>void; locked:boolean;
 }) {
   const data = useMemo(()=>track && notation(score,track),[score,track]);
+  const paper = useRef<HTMLDivElement>(null);
   const [page,setPage] = useState(0);
   const onSeek = useRef(seek);
   onSeek.current = seek;
@@ -127,7 +128,7 @@ export default function Staff({score,track,tick,seek,locked}:{
   if (!track || !data) return <p className="msStaffHelp">표시할 MIDI 트랙이 없습니다.</p>;
   if (track.channel===9) return <p className="msStaffHelp">채널 10은 GM 드럼입니다. 피아노 롤의 타악기 이름으로 확인하세요. 타악기 오선보는 지원하지 않습니다.</p>;
   return <>
-    <div className="msStaff" key={page}>
+    <div className="msStaff" key={page} ref={paper}>
       {measures.slice(page*pageSize,(page+1)*pageSize).map(bar=>
         <Bar key={bar.number} bar={bar} clef={data.clef} onSeek={onSeek} locked={locked}
           tick={active===bar.number-1 ? tick : undefined}/>)}
@@ -136,7 +137,10 @@ export default function Staff({score,track,tick,seek,locked}:{
       <button disabled={!page} onClick={()=>setPage(page-1)}>이전</button>
       <span>{page+1} / {Math.ceil(measures.length/pageSize)}</span>
       <button disabled={(page+1)*pageSize>=measures.length} onClick={()=>setPage(page+1)}>다음</button>
-      <button onClick={()=>setPage(here)}>현재 마디</button>
+      <button onClick={()=>{
+        setPage(here);
+        paper.current?.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+      }}>현재 마디</button>
       <span>{data.truncated && "첫 10,000마디만 표시 · "}{data.approximate && "미세 타이밍·겹음 근사 · "}
         읽기 전용 · 마디를 눌러 이동 · 복잡한 리듬과 벤드는 피아노 롤에서 확인하세요.</span>
     </footer>

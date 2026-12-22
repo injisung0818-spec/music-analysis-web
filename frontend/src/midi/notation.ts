@@ -9,7 +9,7 @@ export type SymbolData = {
   triplet?:number; heads:Head[];
 };
 export type Measure = {
-  number:number; start:number; end:number; beats:number; denominator:number;
+  number:number; start:number; end:number; beats:number; denominator:number; beatTicks:number;
   tempos:{tick:number; bpm:number}[]; symbols:SymbolData[];
 };
 export type Notation = {
@@ -69,8 +69,12 @@ function fill(bar:Measure, notes:Note[], ppq:number) {
     if (to <= from) {
       approximate = true;
       // Keep very short attacks visible, without crossing a barline.
-      from = Math.min(from,Math.max(0,length-12));
-      to = Math.min(length,from+12);
+      const last = from === length;
+      const closest = last ? from-1 : from;
+      const slot = [...tuplets].find(([at,width])=>closest>=at && closest<at+width);
+      const unit = slot ? slot[1]/3 : 12;
+      if (last) from = Math.max(0,length-unit);
+      to = Math.min(length,from+unit);
     }
     spans.push({note,from,to});
     cuts.add(from);
@@ -110,6 +114,23 @@ export function notation(score:Score, track:Track):Notation {
   const clef = pitches[Math.floor(pitches.length/2)] < 60 ? "bass" : "treble";
   const result:Notation = {clef, measures:[], approximate:false, truncated:false};
   if (track.channel===9) return result;
+  // A release just after a downbeat should not create a tiny tied attack.
+  function barline(tick:number) {
+    const m = map.meter(tick);
+    const width = m.unit*m.beats;
+    let near = m.tick + Math.round((tick-m.tick)/width)*width;
+    // A signature change can truncate the final bar of this meter.
+    const next = map.meter(tick+ppq/16).tick;
+    if (next > tick && Math.abs(next-tick)<Math.abs(near-tick)) near = next;
+    if (Math.abs(tick-near) < ppq/16) return near;
+    return tick;
+  }
+  const notes = track.notes.map(note=>{
+    const start = barline(note.start), stop = barline(endOf(note));
+    if (stop<=start || (start===note.start && stop===endOf(note))) return note;
+    result.approximate = true;
+    return {...note,start,length:stop-start};
+  }).sort((a,b)=>a.start-b.start);
   const end = Math.max(1,durationTicks(score));
   const tempos = meta.filter(m=>m.event.type==="setTempo");
   let start = 0, cursor = 0, tempo = 0, meterIndex = 0;
@@ -120,14 +141,14 @@ export function notation(score:Score, track:Track):Notation {
     while (map.meters[meterIndex+1]?.tick<=start) meterIndex++;
     const {beats,unit,denominator} = map.meters[meterIndex];
     const stop = Math.min(start+beats*unit,map.meters[meterIndex+1]?.tick ?? Infinity);
-    const bar:Measure = {number:result.measures.length+1,start,end:stop,beats,denominator,
+    const bar:Measure = {number:result.measures.length+1,start,end:stop,beats,denominator,beatTicks:unit,
       tempos:[{tick:start,bpm:6e7/map.tempo(start).us}],symbols:[]};
     while (tempo<tempos.length && tempos[tempo].tick<stop) {
       const tick = tempos[tempo++].tick;
       if (tick>bar.tempos[bar.tempos.length-1].tick) bar.tempos.push({tick,bpm:6e7/map.tempo(tick).us});
     }
     active = active.filter(n=>endOf(n)>start);
-    while (cursor<track.notes.length && track.notes[cursor].start<stop) active.push(track.notes[cursor++]);
+    while (cursor<notes.length && notes[cursor].start<stop) active.push(notes[cursor++]);
     if (fill(bar,active,ppq)) result.approximate = true;
     result.measures.push(bar);
     start = stop;
