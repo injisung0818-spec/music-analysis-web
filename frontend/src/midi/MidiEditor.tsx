@@ -1,3 +1,4 @@
+import type { Generation } from "./songProject";
 import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -12,17 +13,18 @@ import { PluginCatalog, usePluginHost } from "./PluginHost";
 import { useInputMenu } from "./InputMenu";
 import "./midi.css";
 
-type Props = { volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
+type Props = { generation?:Generation; volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
 
-export default function MidiEditor({analysis, position, exit, volume}: Props) {
+export default function MidiEditor({analysis, position, exit, volume, generation}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [project, setProject] = useState<Project>();
+  const [project, setProject] = useState<Project | undefined>(generation?.project);
   const [saved, setSaved] = useState<Listing[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const dirty = useRef(false);
+  const dirty = useRef(!!generation);
+  const initial = useRef(generation);
   const request = useRef(0);
-  const songId = analysis?.all_midi_url ? jobKey(analysis.job_id) : "";
+  const songId = analysis ? jobKey(analysis.job_id) : "";
   const canLeave = () => !dirty.current || confirm("저장하지 않은 MIDI 변경 사항을 버릴까요?");
   const leave = (time?: number) => {
     if (canLeave()) exit(project?.id === songId ? time : undefined);
@@ -30,7 +32,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
   function refresh() {
     recent().then(setSaved).catch(() => setError("브라우저 저장소에 접근할 수 없습니다. MIDI를 다운로드해 보관하세요."));
   }
-  async function open(source: string | File) {
+  async function open(source: string | File, optional = false) {
     if (!canLeave()) return;
     const token = ++request.current;
     setLoading(true);
@@ -38,7 +40,8 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     try {
       const fromFile = typeof source !== "string";
       const id = fromFile ? "file:" + Date.now() : source;
-      let next = fromFile ? undefined : await load(id).catch(() => undefined);
+      let next = fromFile ? undefined : await load(id);
+      if (!next && optional && !analysis?.all_midi_url) return;
       if (!next) {
         let bytes: ArrayBuffer;
         if (fromFile) {
@@ -55,6 +58,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
           original, edit: original, updated: 0, jobId: fromFile ? undefined : analysis!.job_id};
       }
       if (token === request.current) {
+        initial.current = undefined;
         setProject(next);
         dirty.current = false;
       }
@@ -68,7 +72,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     const el = dialog.current!;
     el.showModal();
     refresh();
-    if (songId) void open(songId);
+    if (songId && !generation) void open(songId,true);
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current) { e.preventDefault(); e.returnValue = true; }
     };
@@ -80,6 +84,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     try {
       await removeProject(project.id);
       dirty.current = false;
+      initial.current = undefined;
       setProject(undefined);
       refresh();
     } catch { setError("저장된 편집본을 삭제하지 못했습니다."); }
@@ -91,7 +96,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     <FolderOpen size={17} />
     <select aria-label="저장한 MIDI 열기" value={project?.id ?? ""} onChange={e => void open(e.target.value)}>
       <option disabled value="">저장한 MIDI 열기</option>
-      {songId && <option value={songId}>{analysis!.original_filename} · 현재 곡</option>}
+      {songId && (analysis?.all_midi_url || project?.id === songId || saved.some(s=>s.id===songId)) && <option value={songId}>{analysis!.original_filename} · 현재 곡</option>}
       {project && !project.updated && project.id !== songId && !saved.some(s => s.id === project.id) &&
         <option value={project.id}>{project.name}</option>}
       {saved.filter(s => s.id !== songId).map(s => <option key={s.id} value={s.id}>
@@ -105,7 +110,7 @@ export default function MidiEditor({analysis, position, exit, volume}: Props) {
     {error && <div className="msError" role="alert">{error}<button onClick={() => setError("")}><X /></button></div>}
     {loading && <div className="msLoading">MIDI 여는 중…</div>}
     <PluginCatalog.Provider value={catalog}>
-    {project ? <Session input={input} inputMenu={inputMenu} key={project.id} volume={volume} project={project} menu={menu} initialTime={project.id === songId ? position : 0}
+    {project ? <Session generation={initial.current} input={input} inputMenu={inputMenu} key={project.id} volume={volume} project={project} menu={menu} initialTime={initial.current?.position ?? (project.id === songId ? position : 0)}
       exit={leave} dirty={dirty} onSaved={refresh} report={setError} /> :
       <><header className="msBar"><Modes midi toggle={() => leave()} />{inputMenu}{input && <span>연주할 MIDI 파일을 여세요.</span>}{menu}</header>
         <div className="msEmpty"><FileMusic size={54}/><h2>피아노 롤</h2>
