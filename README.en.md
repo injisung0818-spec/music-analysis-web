@@ -104,7 +104,7 @@ Basic Pitch 0.4.0 includes model weights in the Python package. Prepare Demucs o
 
 The default `midi=true` request includes music analysis. Only detected parts get Type 1, 960 PPQ files. Each part and `all_tracks.mid` has a corresponding `_quantized.mid` version. Both start at WAV time zero. The combined file includes only successful tracks. Use `GET /api/jobs/{job_id}/export/stems?mode=results` for WAV, MP3, MIDI and analysis JSON. Stem fields include `midi_status`, `midi_reason`, `note_count`, `midi_url` and `quantized_midi_url`. The top-level links are `all_midi_url` and `quantized_all_midi_url`.
 
-Use **곡 다시 분석** in the song menu to recompute BPM, key and chords from the six stored stems. Existing MIDI and stems remain unchanged. Upload the original again if stems are missing. Manual corrections remain active until reset.
+Use **곡 다시 분석** in the song menu to recompute BPM, key and chords from the six stored stems. Existing MIDI and stems remain unchanged. Upload the original again if stems are missing. Manual BPM and key corrections remain active until reset.
 
 **Compare BPM, key and chord candidates**
 
@@ -115,7 +115,14 @@ Open **곡 분석 → 분석 비교 및 수정** from the library. Use **곡 다
 - **Chords** follow beats, harmonic changes, bass notes and the surrounding progression. The zoomed-out timeline can show dominant chords. Expand **코드와 후보** for all intervals, including brief changes and alternative labels. `N` marks an unresolved chord.
 - **Confidence** is a heuristic score from 0 to 1. It does not estimate the probability of a correct answer. Sparse beats, conflicting methods or close key and chord candidates reduce confidence. Low scores are marked below 0.60 for BPM and key and below 0.70 for chords.
 
-Save either field to keep the correction for that song in this browser. Clear BPM or select automatic key to restore one field. **자동 분석값 복원** resets both. Corrections affect the display and metronome. Audio, chords, MIDI and server exports retain their original data. [Scoring, evaluation, calibration and limitations](backend/music-evaluation.md)
+Save either field to keep the correction for that song in this browser. Clear BPM or select automatic key to restore one field. **자동 분석값 복원** resets both. BPM and key corrections affect the display and metronome. Resetting them leaves saved chord edits intact. [Scoring, evaluation, calibration and limitations](backend/music-evaluation.md)
+
+**Edit and compare chord segments**
+
+1. Open **곡 분석 → 코드 편집** in the library. Select even brief segments with the list or arrows. Review the key, meter and original confidence, then click a candidate or enter a chord. Use A–G with an optional `#` or `b`. Supported qualities include major (no suffix), `m`, `7`, `m7`, `maj7`, `dim`, `sus4`, `sus2`, `aug` and `add9`. Use `N` for silence.
+2. Enter start and end times in seconds. Adjacent boundaries move together by default. Uncheck **이웃 구간 경계도 함께 이동** to edit them separately. Segments must have positive duration and cover the entire song from zero to the end without gaps or overlaps.
+3. **원본 듣기** (Original) and **편집 듣기** (Edited) pause song playback and restart the same edited time window using the same synthesized tone. Press **미리듣기 중지** or close the editor to stop.
+4. **코드 저장** (Save chords) updates the current chord and timeline and stores the edits per song in this browser. Closing discards unsaved changes. **원본 코드 복원** resets all chord edits for this song while keeping BPM and key corrections. If reanalysis changes the original labels or boundaries of edited segments, the editor warns you and skips the outdated edits. Original analysis, audio, MIDI and server exports stay unchanged.
 
 Vocals and bass use monophonic lines with selected bends. Guitar, piano and other allow chords. Band attacks map to kick, snare and hi-hats on GM channel 10. The beat-aligned version snaps close attacks to sixteenths or triplets within 35 ms and 7.5% of one local beat. MIDI uses a single tempo. Question marks flag uncertainty. Meter selection covers 3/4 and 4/4 with a 4/4 fallback. Missing tempo uses 120 BPM without moving notes. Bleed, soft parts, double-time ambiguity and simultaneous percussion can produce errors.
 

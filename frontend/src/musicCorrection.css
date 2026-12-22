@@ -39,3 +39,21 @@
   font-size: 11px;
 }
 .analysisSections button span:last-child { width: 100%; color: #d6e6fa; }
+
+.chordEditor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #495665;
+  border-radius: 8px;
+  background: #20252b;
+}
+.chordEditor legend { padding: 0 5px; font-weight: 600; color: #deedff; }
+.chordEditor input[type=checkbox] { width: auto; accent-color: #7bbcff; }
+.chordActions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.chordActions select { flex: 1; min-width: 0; }
+.chordActions button { flex: auto; }
+.chordEditor button:is(.saveChord,[aria-pressed=true]) { background: #375982; border-color: #7199ca; }
+.chordEditor button:disabled { opacity: .5; cursor: default; }
