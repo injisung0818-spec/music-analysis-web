@@ -1,0 +1,21 @@
+.msStaff {
+  flex:1; min-height:0; display:flex; flex-wrap:wrap; align-content:flex-start; align-items:flex-start;
+  gap:10px; padding:14px; overflow:auto; overscroll-behavior:contain; background:#12161b;
+}
+.msStaff .msMeasure {
+  display:block; height:auto; border:0; border-radius:6px; padding:0; overflow:hidden;
+  color:#172433; background:#f8f8f5; text-align:left;
+}
+.midiStudio .msMeasure:hover:not(:disabled) {background:#e6f0f8}
+.midiStudio .msMeasure:disabled {opacity:1}
+.msMeasure[aria-current] {box-shadow:0 0 0 2px var(--aqua)}
+.msMeasure>span {display:flex; align-items:center; gap:10px; font-size:12px; padding:6px 10px; background:#e3e8eb}
+.msMeasure[aria-current]>span {background:#bdebf3}
+.msMeasure>span b {font-size:13px; min-width:20px}
+.msPaper {position:relative; width:max-content; min-width:100%}
+.msEngraving {min-height:100px}
+.midiStudio .msEngraving svg {display:block; width:auto; height:auto; max-width:none}
+.msPaper i {position:absolute; top:5%; bottom:5%; width:2px; background:#08769d; pointer-events:none}
+.msStaffNav {padding:5px 12px}
+.msStaffNav button {height:26px;font-size:12px}
+.msStaffHelp {padding:20px; color:var(--sub)}
