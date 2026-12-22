@@ -1,0 +1,53 @@
+import { useEffect, useRef, useState } from "react";
+import type { Correction, Segment } from "./chords";
+import type { Analysis } from "./types";
+import { accompany, harmony, type Pattern, type Settings } from "./midi/accompaniment";
+import { songProject, type OpenGeneration } from "./midi/songProject";
+import { instruments } from "./midi/synth";
+
+export function Accompaniment({raw, edit, items, index, generate}: {
+  raw:Analysis; edit?:Correction; items:Segment[]; index:number; generate:OpenGeneration;
+}) {
+  const [name,setName] = useState("코드 반주");
+  const [program,setProgram] = useState(0);
+  const [velocity,setVelocity] = useState("88");
+  const [pattern,setPattern] = useState<Pattern>("hold");
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [raw, edit, items, index]);
+  const settings:Settings = {name, program, velocity:Number(velocity), pattern};
+
+  async function create() {
+    const token = ++request.current;
+    setBusy(true);
+    setError("");
+    try {
+      const project = await songProject(raw,edit);
+      if (request.current !== token) return;
+      const {track,score} = accompany(project.edit,harmony(raw,edit,items),settings);
+      const previous = project.edit.tracks.find(t => t.accompaniment);
+      if (previous && !confirm("기존 반주 ‘" + previous.name + "’의 이름·음색과 직접 편집한 음표를 교체할까요? 다른 트랙은 유지됩니다.")) return;
+      generate({project,score,trackId:track.id,position:items[index].start});
+    } catch (e) {
+      if (token === request.current) setError(e instanceof Error ? e.message : "반주 생성에 실패했습니다.");
+    } finally { setBusy(false); }
+  }
+
+  return <fieldset className="chordEditor" disabled={busy}>
+    <legend>MIDI 반주</legend>
+    <label>트랙 이름<input maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
+    <label>반주 음색<select value={program} onChange={e=>setProgram(Number(e.target.value))}>
+      {Object.entries(instruments).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+    </select></label>
+    <label>패턴<select value={pattern} onChange={e=>setPattern(e.target.value as Pattern)}>
+      <option value="hold">블록 · 코드마다</option>
+      <option value="bar">블록 · 마디마다</option>
+      <option value="beat">블록 · 박마다</option>
+    </select></label>
+    <label>Velocity<input type="number" min="1" max="127" value={velocity} onChange={e=>setVelocity(e.target.value)}/></label>
+    <small>편집 중인 곡 전체로 반주 한 트랙을 만듭니다. 재생성하면 확인 후 기존 반주만 교체합니다. MIDI 편집기에서 실행 취소하거나 저장하세요.</small>
+    <button type="button" className="saveChord" onClick={create}>{busy ? "여는 중…" : "반주 생성 · 피아노 롤 열기"}</button>
+    {error && <span role="alert" className="lowScore">{error}</span>}
+  </fieldset>;
+}
