@@ -41,6 +41,7 @@ export interface MusicSegment {
 }
 
 export interface Chord extends MusicSegment {
+  edited?: boolean;
   candidates?: Candidate[];
   uncertain?: boolean;
   margin?: number;
