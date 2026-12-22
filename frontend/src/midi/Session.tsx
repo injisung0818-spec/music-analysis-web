@@ -2,7 +2,7 @@ import type { Generation } from "./songProject";
 import type { MasterVolumeProps } from "../MasterVolume";
 import { PluginCatalog, PluginPlayback } from "./PluginHost";
 import type { RouteState } from "./pluginRoute";
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from "react";
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
@@ -16,6 +16,8 @@ import { Transport } from "./Transport";
 import { ExportMidi, Mixer } from "./Mixer";
 import { VelocitySlider } from "./VelocitySlider";
 import { EditorSplit } from "./EditorSplit";
+
+const Staff = lazy(() => import("./Staff"));
 
 type Props = {
   generation?:Generation;
@@ -73,6 +75,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   const [clipboard, copy] = useState<Entry[]>([]);
   const [grid, setGrid] = useState("1/16");
   const [magnet, setMagnet] = useState(true);
+  const [staff, setStaff] = useState(false);
   const [draw, setDraw] = useState(false);
   const [manualZoom, setManualZoom] = useState<number>(DEFAULT_ZOOM);
   const [fitTimeline, setFitTimeline] = useState(false);
@@ -316,6 +319,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
       if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
+      if (staff && k !== "Space" && !(mod && k === "KeyS")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
       else if (mod && k === "KeyZ") travel(!e.shiftKey);
@@ -353,6 +357,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     return { low, high, mixed: low !== high };
   }, [selected]);
   const focusedTrack = score.tracks.find(t => t.id === focus);
+  const staffTrack = focusedTrack ?? score.tracks.find(t=>t.id===target) ?? score.tracks[0];
+  function chooseTrack(id:string) {
+    setFocus(id);
+    if (id) setTarget(id);
+    select(new Set());
+  }
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
@@ -381,13 +391,23 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       <EditorSplit arrangement={
         <PluginPlayback.Provider value={{states, toggle:togglePlugin}}>
         <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
-          choose={id => {setFocus(id); if (id) setTarget(id); select(new Set());}}
+          choose={chooseTrack}
           adjustVelocity={(track, delta) => applyVelocity({track:track.id}, "relative", delta)}
           update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)}, undefined, patch.volume !== undefined)}/>
         </PluginPlayback.Provider>
       }>
-        <section className="msMain" aria-label="피아노 롤">
+        <section className="msMain" aria-label={staff ? "오선보" : "피아노 롤"}>
           <div className="msBar msTools">
+            <div className="msGroup" role="group" aria-label="MIDI 보기">
+              <button aria-pressed={!staff} onClick={()=>setStaff(false)}>피아노 롤</button>
+              <button aria-pressed={staff} onClick={()=>setStaff(true)}>오선보</button>
+            </div>
+            {staff ? <>
+              <select aria-label="악보 트랙" value={staffTrack?.id ?? ""} onChange={e=>chooseTrack(e.target.value)}>
+                {score.tracks.map((t,i)=><option key={t.id} value={t.id}>{i+1}. {t.name}</option>)}
+              </select>
+              <span>트랙별 악보 · 재생은 믹서 설정을 따릅니다.</span>
+            </> : <>
             <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
             {btn("선택", <MousePointer2/>, () => setDraw(false), false, !draw)}
             {btn("음표 추가", <Pencil/>, () => setDraw(true), readonly, draw)}
@@ -410,7 +430,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
             {btn("축소", <ZoomOut/>, () => changeZoom(1 / 1.5), zoom <= fitZoom)}
             {btn("확대", <ZoomIn/>, () => changeZoom(1.5), zoom >= MAX_ZOOM)}
             {btn("곡 전체 보기", <MoveHorizontal/>, () => setFitTimeline(true), false, fitTimeline)}
+            </>}
           </div>
+          {staff ? <Suspense fallback={<p>악보 준비 중…</p>}>
+            <Staff score={score} track={staffTrack} tick={tick} locked={recording}
+              seek={start=>seek(map.seconds(start))}/>
+          </Suspense> : <>
           <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}
             end={end} edit={change} onTimelineWidth={setTimelineWidth}
             add={(start, pitch) => change(new Map(), [{track:target, note:{
@@ -442,6 +467,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
               "볼륨은 트랙 전체 음량을, 강세는 각 음표의 Velocity를 바꿉니다. · 더블클릭으로 추가 · Shift로 다중 선택"}</span>}
             <small>{score.ppq} PPQ</small>
           </footer>
+          </>}
         </section>
       </EditorSplit>
     </div>
