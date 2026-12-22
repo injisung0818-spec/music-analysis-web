@@ -106,3 +106,18 @@ export function accompany(score:Score, song:Harmony, settings:Settings) {
   const end = Math.max(score.end,timeMap(score.ppq,score.meta).ticks(song.duration));
   return {score:{...score, tracks, end}, track};
 }
+
+// Use absolute project ticks even when the window starts between two beats.
+export function audition(score:Score, song:Harmony, settings:Settings, window:Segment): Score {
+  const map = timeMap(score.ppq,score.meta);
+  const from = map.ticks(window.start);
+  const end = map.ticks(window.end);
+  if (from >= end) throw Error("비교 구간은 한 틱 이상이어야 합니다.");
+  const notes = blocks(score,song,settings).flatMap(note => {
+    const start = Math.max(note.start, from);
+    const length = Math.min(end,note.start+note.length) - start;
+    return length > 0 ? [{...note,start,length}] : [];
+  });
+  return {...score,end,tracks:[{id:"preview",name:settings.name,channel:0,program:settings.program,
+    notes, events:[],volume:100,muted:false,solo:false}]};
+}

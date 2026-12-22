@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Correction, Segment } from "./chords";
 import type { Analysis } from "./types";
-import { accompany, harmony, type Pattern, type Settings } from "./midi/accompaniment";
+import type { PreviewOutput } from "./ChordPreview";
+import { timeMap } from "./midi/model";
+import { audition, accompany, harmony, type Pattern, type Settings } from "./midi/accompaniment";
 import { songProject, type OpenGeneration } from "./midi/songProject";
-import { instruments } from "./midi/synth";
+import { instruments, Player } from "./midi/synth";
 
-export function Accompaniment({raw, edit, items, index, generate}: {
+export function Accompaniment({raw, edit, items, index, generate, output}: {
+  output:PreviewOutput;
   raw:Analysis; edit?:Correction; items:Segment[]; index:number; generate:OpenGeneration;
 }) {
   const [name,setName] = useState("코드 반주");
@@ -18,7 +21,54 @@ export function Accompaniment({raw, edit, items, index, generate}: {
   useEffect(() => () => { request.current++; }, [raw, edit, items, index]);
   const settings:Settings = {name, program, velocity:Number(velocity), pattern};
 
+  const [playing,setPlaying] = useState("");
+  const cancel = useRef<() => void>();
+  useEffect(() => {
+    const stop = () => cancel.current?.();
+    window.addEventListener("pagehide",stop);
+    return () => {
+      window.removeEventListener("pagehide",stop);
+      stop();
+    };
+  }, [raw,edit,items,index,program,pattern,velocity]);
+
+  async function compare(version:string) {
+    cancel.current?.();
+    const target = output();
+    if (!target) return setError("오디오를 시작할 수 없습니다.");
+    const {signal,context,master} = target;
+    let engine:Player | undefined;
+    let timer = 0;
+    const stop = () => {
+      signal.removeEventListener("abort",stop);
+      clearInterval(timer);
+      engine?.close();
+      cancel.current = undefined;
+      setPlaying("");
+    };
+    signal.addEventListener("abort",stop);
+    cancel.current = stop;
+    setPlaying(version);
+    setError("");
+    try {
+      const [,project] = await Promise.all([context.resume(), songProject(raw,edit)]);
+      if (cancel.current !== stop) return;
+      const song = harmony(raw,edit,version === "원본" ? raw.chords : items);
+      const score = audition(project.edit,song,settings,items[index]);
+      const map = timeMap(score.ppq,score.meta);
+      engine = new Player(master);
+      engine.configure(score,map);
+      engine.start(map.seconds(map.ticks(items[index].start)));
+      timer = window.setInterval(() => { if (!engine?.playing) stop(); },50);
+    } catch (e) {
+      if (cancel.current !== stop) return;
+      stop();
+      setError(e instanceof Error ? e.message : "반주를 재생할 수 없습니다.");
+    }
+  }
+
   async function create() {
+    cancel.current?.();
     const token = ++request.current;
     setBusy(true);
     setError("");
@@ -46,6 +96,12 @@ export function Accompaniment({raw, edit, items, index, generate}: {
       <option value="beat">블록 · 박마다</option>
     </select></label>
     <label>Velocity<input type="number" min="1" max="127" value={velocity} onChange={e=>setVelocity(e.target.value)}/></label>
+    <small>반주 비교 · {items[index].start}–{items[index].end}초</small>
+    <div className="chordActions">
+      {["원본","편집"].map(version => <button key={version} type="button" aria-pressed={playing === version}
+        onClick={()=>void compare(version)}>{version} 반주</button>)}
+      <button type="button" disabled={!playing} onClick={()=>cancel.current?.()}>반주 중지</button>
+    </div>
     <small>편집 중인 곡 전체로 반주 한 트랙을 만듭니다. 재생성하면 확인 후 기존 반주만 교체합니다. MIDI 편집기에서 실행 취소하거나 저장하세요.</small>
     <button type="button" className="saveChord" onClick={create}>{busy ? "여는 중…" : "반주 생성 · 피아노 롤 열기"}</button>
     {error && <span role="alert" className="lowScore">{error}</span>}

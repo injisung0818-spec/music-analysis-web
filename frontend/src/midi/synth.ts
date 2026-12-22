@@ -87,12 +87,13 @@ function voice(program: number): [OscillatorType, number, number, number] {
 }
 
 export class Player {
-  readonly context = new AudioContext();
-  private samples = new SampleBank(this.context);
-  private bus = this.context.createGain();
-  private master = this.context.createGain();
-  private reference = this.context.createGain();
-  private noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
+  readonly context:AudioContext;
+  private owned:boolean;
+  private samples:SampleBank;
+  private bus:GainNode;
+  private master:GainNode;
+  private reference:GainNode;
+  private noise:AudioBuffer;
   private sources = new Set<AudioScheduledSourceNode>();
   private preview?: Preview;
   private detachInput?: () => void;
@@ -114,11 +115,18 @@ export class Player {
   private lanes: Lane[] = [];
   private map!: TimeMap;
   private original?: AudioBuffer;
-  constructor() {
+  constructor(output?:GainNode) {
+    this.owned = !output;
+    this.context = output ? output.context as AudioContext : new AudioContext();
+    this.samples = new SampleBank(this.context);
+    this.bus = this.context.createGain();
+    this.master = this.context.createGain();
+    this.reference = this.context.createGain();
+    this.noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
     const compressor = this.context.createDynamicsCompressor();
     this.bus.connect(compressor);
     this.reference.connect(compressor);
-    compressor.connect(this.master).connect(this.context.destination);
+    compressor.connect(this.master).connect(output ?? this.context.destination);
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     this.setMix("midi");
@@ -557,6 +565,7 @@ export class Player {
     this.plugins.clear();
     this.lanes = [];
     this.samples.close();
-    void this.context.close();
+    this.master.disconnect();
+    if (this.owned) void this.context.close();
   }
 }
