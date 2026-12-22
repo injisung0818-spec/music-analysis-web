@@ -1,5 +1,7 @@
+import { Accompaniment } from "./Accompaniment";
+import type { OpenGeneration } from "./midi/songProject";
 import { ChordPreview, type PreviewOutput } from "./ChordPreview";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { chordChanges, chordError, restoreChords, type Correction, type Segment } from "./chords";
 import type { Analysis } from "./types";
 
@@ -8,7 +10,8 @@ function rows(items: Segment[]): Row[] {
   return items.map(({label, start, end}) => ({label, start:String(start), end:String(end)}));
 }
 
-export function ChordEditor({raw, edit, save, seek, output, storageFailed}: {
+export function ChordEditor({raw, edit, save, seek, output, generate, storageFailed}: {
+  generate:OpenGeneration;
   storageFailed:boolean;
   output: PreviewOutput;
   raw: Analysis; edit?: Correction; save:(value:Correction)=>void; seek:(time:number)=>void;
@@ -19,9 +22,9 @@ export function ChordEditor({raw, edit, save, seek, output, storageFailed}: {
   const [index, select] = useState(0);
   const [linked, setLinked] = useState(true);
   const [status, setStatus] = useState("");
-  const items = draft.map(row => ({
+  const items = useMemo(() => draft.map(row => ({
     label:row.label.trim(), start:parseFloat(row.start), end:parseFloat(row.end),
-  }));
+  })), [draft]);
   const error = chordError(items, raw.duration);
   const row = draft[index];
   const original = source[index];
@@ -80,5 +83,7 @@ export function ChordEditor({raw, edit, save, seek, output, storageFailed}: {
       <button type="button" onClick={() => apply(true)}>원본 코드 복원</button>
     </div>
     {status && !storageFailed && <span role="status">{status}</span>}
+    {!error && <Accompaniment raw={raw} edit={edit} items={items} index={index}
+      generate={generate} output={output}/>}
   </fieldset>;
 }

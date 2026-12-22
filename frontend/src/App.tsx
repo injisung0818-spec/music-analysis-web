@@ -1,3 +1,4 @@
+import type { Generation } from "./midi/songProject";
 import { MusicCorrection, corrected, type Correction } from "./MusicCorrection";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { ModeSwitch } from "./midi/ModeSwitch";
@@ -165,6 +166,7 @@ export default function App() {
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const panGraphRefs = useRef<Record<string, PanGraph>>({});
   const rafRef = useRef<number | null>(null);
+  const [generation,setGeneration] = useState<Generation>();
   const previewRef = useRef<AbortController>();
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
@@ -862,6 +864,12 @@ export default function App() {
             <strong>곡 분석</strong>
             {rawAnalysis && !analysisSkipped && (
               <MusicCorrection key={rawAnalysis.job_id + rawAnalysis.generated_at} raw={rawAnalysis} storageFailed={storageFailed} edit={correction} seek={seek}
+                generate={next => {
+                  previewRef.current?.abort();
+                  pauseAll();
+                  setIsPlaying(false);
+                  setGeneration(next);
+                }}
                 output={() => {
                   const context = ensureAudioContext();
                   if (!context) return null;
@@ -889,7 +897,7 @@ export default function App() {
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
-        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { previewRef.current?.abort(); setIsPlaying(false); pauseAll(); }} seek={seek} />
+        <ModeSwitch generation={generation} clearGeneration={()=>setGeneration(undefined)} analysis={analysis} position={currentTime} pause={() => { previewRef.current?.abort(); setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
           <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>

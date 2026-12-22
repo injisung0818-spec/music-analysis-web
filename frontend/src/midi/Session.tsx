@@ -1,3 +1,4 @@
+import type { Generation } from "./songProject";
 import type { MasterVolumeProps } from "../MasterVolume";
 import { PluginCatalog, PluginPlayback } from "./PluginHost";
 import type { RouteState } from "./pluginRoute";
@@ -17,6 +18,7 @@ import { VelocitySlider } from "./VelocitySlider";
 import { EditorSplit } from "./EditorSplit";
 
 type Props = {
+  generation?:Generation;
   input?: MIDIInput; inputMenu: ReactNode;
   volume: MasterVolumeProps;
   project: Project; initialTime: number; menu: ReactNode; exit: (time: number) => void;
@@ -43,8 +45,16 @@ function Field({label, value, min, max, apply, disabled, mixed}: {
     }}/></label>;
 }
 
-export function Session({input, inputMenu, project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
-  const [history, setHistory] = useState<EditHistory>({edit: project.edit, past: [], future: []});
+export function Session({generation, input, inputMenu, project, initialTime, menu, exit, dirty, report, onSaved, volume}: Props) {
+  const [history, setHistory] = useState<EditHistory>(() => {
+    const base = {edit:project.edit,past:[],future:[]};
+    if (!generation) return base;
+    const view = {ids:new Set<string>(), position:initialTime};
+    return commitEdit(base,generation.score,false,{
+      before:{...view,focus:"",target:project.edit.tracks[0]?.id ?? ""},
+      after:{...view,focus:generation.trackId,target:generation.trackId},
+    });
+  });
   const { edit, past, future } = history;
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
   const [saving, setSaving] = useState(false);
@@ -57,8 +67,8 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   }>();
   const readonly = original || recording;
   const score = original ? project.original : edit;
-  const [focus, setFocus] = useState("");
-  const [target, setTarget] = useState(score.tracks[0]?.id ?? "");
+  const [focus, setFocus] = useState(generation?.trackId ?? "");
+  const [target, setTarget] = useState(generation?.trackId ?? score.tracks[0]?.id ?? "");
   const [ids, select] = useState(new Set<string>());
   const [clipboard, copy] = useState<Entry[]>([]);
   const [grid, setGrid] = useState("1/16");
@@ -324,6 +334,11 @@ export function Session({input, inputMenu, project, initialTime, menu, exit, dir
   const btn = (label: string, icon: ReactNode, run: () => void, disabled = false, active?: boolean) =>
     <button title={label} aria-label={label} disabled={disabled} aria-pressed={active} onClick={run}>{icon}</button>;
   const version = (original: boolean) => {
+    const tracks = (original ? project.original : edit).tracks;
+    if (!tracks.some(t => t.id === target)) {
+      setTarget(tracks[0]?.id ?? "");
+      setFocus("");
+    }
     setOriginal(original); select(new Set()); setDraw(false); report("");
   };
   const [velocityMode, setVelocityMode] = useState<VelocityMode>("absolute");

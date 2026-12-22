@@ -60,6 +60,13 @@ function bindBends(track: Track) {
   });
 }
 
+// midi-file represents text as byte strings. Preserve UTF-8 names on round trips.
+function trackName(text:string) {
+  try {
+    return new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(text,c=>c.charCodeAt(0)));
+  } catch { return text; }
+}
+
 export function decodeMidi(buffer: ArrayBuffer): Score {
   if (buffer.byteLength > 8 * 1024 * 1024) throw Error("8 MB 이하의 MIDI 파일을 선택하세요.");
   const { header, tracks } = parseMidi(new Uint8Array(buffer));
@@ -70,7 +77,7 @@ export function decodeMidi(buffer: ArrayBuffer): Score {
   tracks.forEach((events, index) => {
     let tick = 0;
     const title = events.find(e => e.type === "trackName");
-    const name = title?.type === "trackName" ? title.text : "";
+    const name = title?.type === "trackName" ? trackName(title.text) : "";
     const channels = new Map<number, Track>();
     const open = new Map<number, Note[]>();
     const local: Timed[] = [];
@@ -181,7 +188,7 @@ export function encodeMidi(score: Score, only?: string) {
   const tracks = [toDelta([...score.meta], end)];
   for (const track of score.tracks) {
     if (only && only !== track.id) continue;
-    const events: Timed[] = [{tick: 0, event: {type: "trackName", text: track.name, deltaTime: 0}}];
+    const events: Timed[] = [{tick: 0, event: {type: "trackName", text: Array.from(new TextEncoder().encode(track.name),b=>String.fromCharCode(b)).join(""), deltaTime: 0}}];
     // Release before resetting bends or retriggering a note at the same tick.
     for (const n of track.notes) events.push({tick: endOf(n), event: {
       type: "noteOff", channel: track.channel, noteNumber: n.pitch, velocity: n.release, deltaTime: 0

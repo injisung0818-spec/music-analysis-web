@@ -1,3 +1,4 @@
+import type { OpenGeneration } from "./midi/songProject";
 import { useState } from "react";
 import type { Analysis, MusicSegment } from "./types";
 import "./musicCorrection.css";
@@ -45,7 +46,8 @@ function Sections<T extends MusicSegment>({ title, items, label, seek, threshold
   </details>;
 }
 
-export function MusicCorrection({ raw, edit, save, seek, output, storageFailed }: {
+export function MusicCorrection({ raw, edit, save, seek, output, generate, storageFailed }: {
+  generate:OpenGeneration;
   storageFailed:boolean;
   output: PreviewOutput;
   seek: (time: number) => void;
@@ -71,7 +73,7 @@ export function MusicCorrection({ raw, edit, save, seek, output, storageFailed }
     {!!raw.chords.length && <button aria-expanded={editing} onClick={() => setEditing(!editing)}>
       {editing ? "코드 편집 닫기" : edit?.chords ? "코드 편집 · 수동" : "코드 편집"}
     </button>}
-    {editing && !!raw.chords.length && <ChordEditor storageFailed={storageFailed} raw={raw} edit={edit} save={save} seek={seek} output={output}/>}
+    {editing && !!raw.chords.length && <ChordEditor generate={generate} storageFailed={storageFailed} raw={raw} edit={edit} save={save} seek={seek} output={output}/>}
     {open && <form onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);

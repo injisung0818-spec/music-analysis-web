@@ -87,10 +87,10 @@ export function Accompaniment({raw, edit, items, index, generate, output}: {
   return <fieldset className="chordEditor" disabled={busy}>
     <legend>MIDI 반주</legend>
     <label>트랙 이름<input maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
-    <label>반주 음색<select value={program} onChange={e=>setProgram(Number(e.target.value))}>
+    <label>반주 음색<select aria-label="반주 음색" value={program} onChange={e=>setProgram(Number(e.target.value))}>
       {Object.entries(instruments).map(([id,label])=><option key={id} value={id}>{label}</option>)}
     </select></label>
-    <label>패턴<select value={pattern} onChange={e=>setPattern(e.target.value as Pattern)}>
+    <label>패턴<select aria-label="패턴" value={pattern} onChange={e=>setPattern(e.target.value as Pattern)}>
       <option value="hold">블록 · 코드마다</option>
       <option value="bar">블록 · 마디마다</option>
       <option value="beat">블록 · 박마다</option>
