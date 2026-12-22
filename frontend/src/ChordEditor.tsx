@@ -83,7 +83,7 @@ export function ChordEditor({raw, edit, save, seek, output, generate, storageFai
       <button type="button" onClick={() => apply(true)}>원본 코드 복원</button>
     </div>
     {status && !storageFailed && <span role="status">{status}</span>}
-    {!error && <Accompaniment raw={raw} edit={edit} items={items} index={index}
-      generate={generate} output={output}/>}
+    <Accompaniment invalid={!!error} raw={raw} edit={edit} items={items} index={index}
+      generate={generate} output={output}/>
   </fieldset>;
 }

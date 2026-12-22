@@ -4,10 +4,12 @@ import type { Analysis } from "./types";
 import type { PreviewOutput } from "./ChordPreview";
 import { timeMap } from "./midi/model";
 import { audition, accompany, harmony, type Pattern, type Settings } from "./midi/accompaniment";
+import { jobKey, load } from "./midi/storage";
 import { songProject, type OpenGeneration } from "./midi/songProject";
 import { instruments, Player } from "./midi/synth";
 
-export function Accompaniment({raw, edit, items, index, generate, output}: {
+export function Accompaniment({raw, edit, items, index, generate, output, invalid}: {
+  invalid:boolean;
   output:PreviewOutput;
   raw:Analysis; edit?:Correction; items:Segment[]; index:number; generate:OpenGeneration;
 }) {
@@ -17,6 +19,20 @@ export function Accompaniment({raw, edit, items, index, generate, output}: {
   const [pattern,setPattern] = useState<Pattern>("hold");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
+  // Restore the last generation settings without overwriting newer user input.
+  const touched = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void load(jobKey(raw.job_id)).then(project => {
+      const track = project?.edit.tracks.find(t => t.accompaniment);
+      if (!active || touched.current || !track?.accompaniment) return;
+      setName(track.name);
+      setProgram(track.program ?? 0);
+      setVelocity(String(track.accompaniment.velocity));
+      setPattern(track.accompaniment.pattern);
+    }).catch(() => { /* The explicit project read on generate reports storage failures. */ });
+    return () => { active = false; };
+  }, [raw.job_id]);
   const request = useRef(0);
   useEffect(() => () => { request.current++; }, [raw, edit, items, index]);
   const settings:Settings = {name, program, velocity:Number(velocity), pattern};
@@ -24,6 +40,7 @@ export function Accompaniment({raw, edit, items, index, generate, output}: {
   const [playing,setPlaying] = useState("");
   const cancel = useRef<() => void>();
   useEffect(() => {
+    setError("");
     const stop = () => cancel.current?.();
     window.addEventListener("pagehide",stop);
     return () => {
@@ -84,7 +101,7 @@ export function Accompaniment({raw, edit, items, index, generate, output}: {
     } finally { setBusy(false); }
   }
 
-  return <fieldset className="chordEditor" disabled={busy}>
+  return <fieldset className="chordEditor" disabled={busy || invalid} onChange={()=>{touched.current=true; setError("");}}>
     <legend>MIDI 반주</legend>
     <label>트랙 이름<input maxLength={60} value={name} onChange={e=>setName(e.target.value)}/></label>
     <label>반주 음색<select aria-label="반주 음색" value={program} onChange={e=>setProgram(Number(e.target.value))}>
@@ -96,7 +113,7 @@ export function Accompaniment({raw, edit, items, index, generate, output}: {
       <option value="beat">블록 · 박마다</option>
     </select></label>
     <label>Velocity<input type="number" min="1" max="127" value={velocity} onChange={e=>setVelocity(e.target.value)}/></label>
-    <small>반주 비교 · {items[index].start}–{items[index].end}초</small>
+    {!invalid && <small>반주 비교 · {items[index].start}–{items[index].end}초</small>}
     <div className="chordActions">
       {["원본","편집"].map(version => <button key={version} type="button" aria-pressed={playing === version}
         onClick={()=>void compare(version)}>{version} 반주</button>)}

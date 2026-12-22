@@ -2,7 +2,7 @@ import { chordError, pitches, type Correction, type Segment } from "../chords.ts
 import type { Analysis } from "../types.ts";
 import { timeMap, type Note, type Score, type Timed, type Track } from "./model.ts";
 
-export type Pattern = "hold" | "bar" | "beat";
+export type Pattern = NonNullable<Track["accompaniment"]>["pattern"];
 export type Settings = {name:string; program:number; velocity:number; pattern:Pattern};
 export type Harmony = { chords:Segment[]; duration:number; tonality:string; keys?:Analysis["key_segments"] };
 
@@ -100,7 +100,7 @@ export function accompany(score:Score, song:Harmony, settings:Settings) {
   if (!notes.length) throw Error("연주할 코드가 없습니다. N 이외의 코드를 입력하세요.");
   const track:Track = {
     muted:false, solo:false, volume:100, ...previous, id:previous?.id ?? "chord-accompaniment",
-    accompaniment:true, name, channel, notes, program:settings.program, events:[],
+    accompaniment:{pattern:settings.pattern, velocity:settings.velocity}, name, channel, notes, program:settings.program, events:[],
   };
   const tracks = previous ? score.tracks.map(t => t === previous ? track : t) : [...score.tracks,track];
   const end = Math.max(score.end,timeMap(score.ppq,score.meta).ticks(song.duration));
