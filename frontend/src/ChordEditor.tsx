@@ -1,3 +1,4 @@
+import { ChordPreview, type PreviewOutput } from "./ChordPreview";
 import { useState } from "react";
 import { chordChanges, chordError, restoreChords, type Correction, type Segment } from "./chords";
 import type { Analysis } from "./types";
@@ -7,7 +8,8 @@ function rows(items: Segment[]): Row[] {
   return items.map(({label, start, end}) => ({label, start:String(start), end:String(end)}));
 }
 
-export function ChordEditor({raw, edit, save, seek}: {
+export function ChordEditor({raw, edit, save, seek, output}: {
+  output: PreviewOutput;
   raw: Analysis; edit?: Correction; save:(value:Correction)=>void; seek:(time:number)=>void;
 }) {
   const source = raw.chords;
@@ -69,6 +71,8 @@ export function ChordEditor({raw, edit, save, seek}: {
     <label>시작(초)<input type="number" step="any" value={row.start} onChange={e => change("start",e.target.value)}/></label>
     <label>종료(초)<input type="number" step="any" value={row.end} onChange={e => change("end",e.target.value)}/></label>
     <label>이웃 구간 경계도 함께 이동<input type="checkbox" checked={linked} onChange={e => setLinked(e.target.checked)}/></label>
+    {!error && <ChordPreview key={[index,current.start,current.end,current.label].join("/")}
+      original={source} edited={current} output={output}/>}
     {error && <span className="lowScore" role="alert">{error}</span>}
     <div className="chordActions">
       <button type="button" className="saveChord" disabled={!!error} onClick={() => apply(false)}>코드 저장</button>
