@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node scripts/midi-samples.mjs",
     "dev": "vite --host 0.0.0.0",
-    "test:midi": "node --experimental-strip-types --test tests/midi.test.mjs",
+    "test:midi": "node --experimental-strip-types --test tests/midi.test.mjs tests/chords.test.mjs",
     "prebuild": "node scripts/midi-samples.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"
