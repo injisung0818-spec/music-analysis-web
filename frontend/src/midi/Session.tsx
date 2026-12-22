@@ -433,7 +433,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
             </>}
           </div>
           {staff ? <Suspense fallback={<p>악보 준비 중…</p>}>
-            <Staff score={score} track={staffTrack} tick={tick} locked={recording}
+            <Staff title={project.name} score={score} track={staffTrack} tick={tick} locked={recording}
               seek={start=>seek(map.seconds(start))}/>
           </Suspense> : <>
           <PianoRoll {...{score, map, focus, tick, zoom, step, ids, select, seek, readonly, draw}}

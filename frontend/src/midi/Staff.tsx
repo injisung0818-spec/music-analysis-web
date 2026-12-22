@@ -2,6 +2,10 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { engrave, tempoLabel, type Point } from "./engrave";
 import type { Score, Track } from "./model";
 import { notation, type Measure, type Notation } from "./notation";
+import { printScore } from "./printScore";
+import { musicXML } from "./musicxml";
+import type { Paper } from "./printLayout";
+import type { ExportScore } from "./scoreExport";
 import "./staff.css";
 
 const Engraving = memo(function Engraving({bar,clef,positions}:{
@@ -49,10 +53,48 @@ const Bar = memo(function Bar({bar,clef,tick,onSeek,locked}:{
   </button>;
 });
 
+function Output({input,locked}:{input:ExportScore; locked:boolean}) {
+  const [format,setFormat] = useState<Paper>("A4");
+  const [error,setError] = useState("");
+  const [preparing,setPreparing] = useState(false);
+  const {data,track,title} = input;
+  const unavailable = !track.notes.length ? "이 트랙에는 출력할 음표가 없습니다." :
+    data.truncated ? "10,000마디를 초과해 전체 악보를 출력할 수 없습니다." :
+    locked ? "녹음을 마친 뒤 출력하세요." : "";
+  function download() {
+    setError("");
+    try {
+      const blob = new Blob([musicXML(input)],{type:"application/vnd.recordare.musicxml+xml"});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (title.replace(/\.[^.]+$/,"")+"_"+track.name).replace(/[/\:*?"<>|]/g,"_")+".musicxml";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    } catch (e) { setError(e instanceof Error ? e.message : "MusicXML 생성에 실패했습니다."); }
+  }
+  async function preview() {
+    setError("");
+    setPreparing(true);
+    try { await printScore(input,format); }
+    catch (e) { setError(e instanceof Error ? e.message : "악보 인쇄 준비에 실패했습니다."); }
+    finally { setPreparing(false); }
+  }
+  return <div className="msBar msScoreOutput">
+    <select value={format} aria-label="악보 용지" onChange={e=>setFormat(e.target.value as Paper)}>
+      <option>A4</option><option>Letter</option>
+    </select>
+    <button disabled={!!unavailable || preparing} onClick={preview}>{preparing ? "악보 준비 중…" : "PDF 인쇄"}</button>
+    <button disabled={!!unavailable} onClick={download}>MusicXML 다운로드</button>
+    <span role={error ? "alert" : "status"}>{unavailable || error ||
+      (data.approximate ? "표시용으로 정렬한 악보입니다. 원본 MIDI의 타이밍·겹음과 차이가 있습니다." :
+        "선택 트랙 전체 · 인쇄 대상에서 ‘PDF로 저장’을 선택하세요.")}</span>
+  </div>;
+}
+
 const pageSize = 16;
 
-export default function Staff({score,track,tick,seek,locked}:{
-  score:Score; track?:Track; tick:number; seek:(tick:number)=>void; locked:boolean;
+export default function Staff({title,score,track,tick,seek,locked}:{
+  title:string; score:Score; track?:Track; tick:number; seek:(tick:number)=>void; locked:boolean;
 }) {
   const data = useMemo(()=>track && notation(score,track),[score,track]);
   const paper = useRef<HTMLDivElement>(null);
@@ -66,6 +108,7 @@ export default function Staff({score,track,tick,seek,locked}:{
   if (!track || !data) return <p className="msStaffHelp">표시할 MIDI 트랙이 없습니다.</p>;
   if (track.channel===9) return <p className="msStaffHelp">채널 10은 GM 드럼입니다. 피아노 롤의 타악기 이름으로 확인하세요. 타악기 오선보는 지원하지 않습니다.</p>;
   return <>
+    <Output key={track.id} input={{title,score,track,data}} locked={locked}/>
     <div className="msStaff" key={page} ref={paper}>
       {measures.slice(page*pageSize,(page+1)*pageSize).map(bar=>
         <Bar key={bar.number} bar={bar} clef={data.clef} onSeek={onSeek} locked={locked}
