@@ -157,6 +157,7 @@ export default function App() {
   const [lyricsVisible, setLyricsVisible] = useState(false);
   const [repeatOn, setRepeatOn] = useState(false);
   const [audioVolume, setAudioVolume] = useState(1);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reanalyzing, setReanalyzing] = useState<string | null>(null);
   const uploadInFlightRef = useRef(false);
@@ -164,6 +165,7 @@ export default function App() {
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const panGraphRefs = useRef<Record<string, PanGraph>>({});
   const rafRef = useRef<number | null>(null);
+  const previewRef = useRef<AbortController>();
   const audioContextRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const lastAudioSyncRef = useRef(0);
@@ -268,7 +270,12 @@ export default function App() {
 
   useEffect(() => {
     if (!libraryLoaded) return;
-    writeLibraryMetadata(folders, songs);
+    try {
+      writeLibraryMetadata(folders, songs);
+      setStorageFailed(false);
+    } catch {
+      setStorageFailed(true);
+    }
   }, [folders, songs, libraryLoaded]);
 
   useEffect(() => {
@@ -605,6 +612,7 @@ export default function App() {
 
   async function togglePlayback() {
     if (!analysis || !canPlayStems) return;
+    previewRef.current?.abort();
     const nextPlaying = !isPlaying;
     setIsPlaying(nextPlaying);
     if (nextPlaying) {
@@ -645,6 +653,7 @@ export default function App() {
   }
 
   function stopPlayback() {
+    previewRef.current?.abort();
     setIsPlaying(false);
     pauseAll();
     seek(0);
@@ -852,7 +861,16 @@ export default function App() {
           <section className="focusAnalysis" aria-label="곡 분석">
             <strong>곡 분석</strong>
             {rawAnalysis && !analysisSkipped && (
-              <MusicCorrection key={rawAnalysis.job_id} raw={rawAnalysis} edit={correction} seek={seek}
+              <MusicCorrection key={rawAnalysis.job_id + rawAnalysis.generated_at} raw={rawAnalysis} storageFailed={storageFailed} edit={correction} seek={seek}
+                output={() => {
+                  const context = ensureAudioContext();
+                  if (!context) return null;
+                  setIsPlaying(false);
+                  pauseAll();
+                  previewRef.current?.abort();
+                  const controller = previewRef.current = new AbortController();
+                  return {context, master:ensureMasterGain(context), signal:controller.signal};
+                }}
                 save={value => setSongs(prev => prev.map(row =>
                   row.id === song.id ? { ...row, correction: value } : row
                 ))} />
@@ -871,7 +889,7 @@ export default function App() {
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
-        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { setIsPlaying(false); pauseAll(); }} seek={seek} />
+        <ModeSwitch analysis={analysis} position={currentTime} pause={() => { previewRef.current?.abort(); setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
           <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>

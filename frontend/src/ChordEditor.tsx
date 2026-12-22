@@ -8,7 +8,8 @@ function rows(items: Segment[]): Row[] {
   return items.map(({label, start, end}) => ({label, start:String(start), end:String(end)}));
 }
 
-export function ChordEditor({raw, edit, save, seek, output}: {
+export function ChordEditor({raw, edit, save, seek, output, storageFailed}: {
+  storageFailed:boolean;
   output: PreviewOutput;
   raw: Analysis; edit?: Correction; save:(value:Correction)=>void; seek:(time:number)=>void;
 }) {
@@ -78,6 +79,6 @@ export function ChordEditor({raw, edit, save, seek, output}: {
       <button type="button" className="saveChord" disabled={!!error} onClick={() => apply(false)}>코드 저장</button>
       <button type="button" onClick={() => apply(true)}>원본 코드 복원</button>
     </div>
-    {status && <span role="status">{status}</span>}
+    {status && !storageFailed && <span role="status">{status}</span>}
   </fieldset>;
 }

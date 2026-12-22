@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { pitches, type Segment } from "./chords";
 
-export type PreviewOutput = () => {context: AudioContext; master: GainNode} | null;
+export type PreviewOutput = () => {context: AudioContext; master: GainNode; signal: AbortSignal} | null;
 
 export function ChordPreview({original, edited, output}: {
   original: Segment[]; edited: Segment; output: PreviewOutput;
@@ -21,7 +21,9 @@ export function ChordPreview({original, edited, output}: {
   async function play(version:string) {
     cancel.current?.();
     const sources: OscillatorNode[] = [];
+    let signal: AbortSignal | undefined;
     const stop = () => {
+      signal?.removeEventListener("abort", stop);
       cancel.current = undefined;
       for (const source of sources) {
         source.onended = null;
@@ -37,6 +39,8 @@ export function ChordPreview({original, edited, output}: {
       const target = output();
       if (!target) throw Error();
       const {context, master} = target;
+      signal = target.signal;
+      signal.addEventListener("abort", stop);
       await context.resume();
       if (cancel.current !== stop) return;
       const origin = context.currentTime + .02;

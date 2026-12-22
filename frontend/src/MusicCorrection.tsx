@@ -2,7 +2,11 @@ import { useState } from "react";
 import type { Analysis, MusicSegment } from "./types";
 import "./musicCorrection.css";
 
-export type Correction = { bpm?: number; tonality?: string };
+import { ChordEditor } from "./ChordEditor";
+import type { PreviewOutput } from "./ChordPreview";
+import { restoreChords, type Correction } from "./chords";
+export type { Correction } from "./chords";
+
 const notes = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const keys = notes.flatMap(note => [note + " major", note + " minor"]);
 
@@ -10,7 +14,7 @@ export function corrected(raw: Analysis | null, edit?: Correction) {
   if (!raw || !edit) return raw;
   const [key, mode] = edit.tonality?.split(" ") ?? [raw.key, raw.mode];
   return {
-    ...raw, key, mode, bpm: edit.bpm ?? raw.bpm,
+    ...raw, chords:restoreChords(raw.chords, raw.duration, edit.chords), key, mode, bpm: edit.bpm ?? raw.bpm,
     uncertain: raw.uncertain?.filter(f => !(f === "bpm" && edit.bpm || f === "key" && edit.tonality))
   };
 }
@@ -41,10 +45,13 @@ function Sections<T extends MusicSegment>({ title, items, label, seek, threshold
   </details>;
 }
 
-export function MusicCorrection({ raw, edit, save, seek }: {
+export function MusicCorrection({ raw, edit, save, seek, output, storageFailed }: {
+  storageFailed:boolean;
+  output: PreviewOutput;
   seek: (time: number) => void;
   raw: Analysis; edit?: Correction; save: (value?: Correction) => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const confidence = (field: "bpm" | "key") => {
     const score = raw.confidence?.[field];
@@ -54,18 +61,23 @@ export function MusicCorrection({ raw, edit, save, seek }: {
   const tempos = raw.candidates?.bpm;
   const profiles = raw.candidates?.key;
   return <section className="musicCorrection">
+    {storageFailed && <span role="alert" className="lowScore">곡 정보를 저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인하세요.</span>}
     <span>BPM 신뢰도 {confidence("bpm")}{edit?.bpm && " · 수동"}</span>
     <span>키 신뢰도 {confidence("key")}{edit?.tonality && " · 수동"}</span>
     {tempos?.ambiguous && <span className="lowScore">반속·배속 후보를 확인하세요.</span>}
     {!!raw.tempo_segments?.length && <span className="lowScore">구간마다 추정 템포가 다릅니다.</span>}
     {raw.modulation && <span className="lowScore">전조 가능성이 있습니다.</span>}
     <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "닫기" : "분석 비교 및 수정"}</button>
+    {!!raw.chords.length && <button aria-expanded={editing} onClick={() => setEditing(!editing)}>
+      {editing ? "코드 편집 닫기" : edit?.chords ? "코드 편집 · 수동" : "코드 편집"}
+    </button>}
+    {editing && !!raw.chords.length && <ChordEditor storageFailed={storageFailed} raw={raw} edit={edit} save={save} seek={seek} output={output}/>}
     {open && <form onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const bpm = Number(data.get("bpm")) || undefined;
       const tonality = String(data.get("tonality") || "") || undefined;
-      save(bpm || tonality ? { bpm, tonality } : undefined);
+      save(bpm || tonality || edit?.chords ? { bpm, tonality, chords:edit?.chords } : undefined);
       setOpen(false);
     }}>
       <strong>자동 분석 · {raw.bpm || "—"} BPM · {raw.key || "—"} {raw.mode}</strong>
@@ -94,7 +106,7 @@ export function MusicCorrection({ raw, edit, save, seek }: {
       </select></label>
       <small>이 브라우저의 곡 표시와 메트로놈에 적용됩니다. MIDI와 내보내기 파일은 원본을 유지합니다.</small>
       <button type="submit">저장</button>
-      <button type="button" onClick={() => { save(); setOpen(false); }}>자동 분석값 복원</button>
+      <button type="button" onClick={() => { save(edit?.chords ? {chords:edit.chords} : undefined); setOpen(false); }}>자동 분석값 복원</button>
     </form>}
   </section>;
 }

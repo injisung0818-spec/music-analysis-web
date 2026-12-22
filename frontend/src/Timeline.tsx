@@ -86,7 +86,7 @@ export function ChordTimeline({ analysis, currentTime, onSeek, width = 1000 }: {
       {chords.map((chord, index) => (
         <span
           className={currentTime >= chord.start && currentTime < chord.end ? "activeChord" : ""}
-          title={`${chord.label} · 코드 신뢰도 점수 ${(chord.confidence ?? 0).toFixed(2)}`}
+          title={chord.edited ? `${chord.label} · 수동 · ${chord.start}–${chord.end}초` : `${chord.label} · 코드 신뢰도 점수 ${(chord.confidence ?? 0).toFixed(2)}`}
           data-compact={(chord.end - chord.start) * width / duration < 50 || undefined}
           key={`${chord.label}-${chord.start}-${index}`}
           style={{
@@ -134,6 +134,7 @@ function buildWavePath(peaks: number[]) {
 // remain intact and the overview gains detail when the timeline is zoomed.
 function summarizeChords(chords: Analysis["chords"], duration: number, width: number): Analysis["chords"] {
   if (!chords.length || duration <= 0) return [];
+  if (chords.some(chord => chord.edited)) return chords;
   // Keep real boundaries when each label fits, including short passing chords.
   if (chords.every(chord => {
     const chars = chord.label.length + ((chord.uncertain ?? chord.confidence < .7) ? 1 : 0);
