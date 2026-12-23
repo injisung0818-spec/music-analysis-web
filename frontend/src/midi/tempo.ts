@@ -28,7 +28,12 @@ export function readTiming(score:Score, seconds:boolean):Timing {
   const meters = new Map<number,Meter>([[0,{at:0,numerator:4,denominator:4}]]);
   for (const {tick,event} of score.meta) {
     const at = seconds ? map.seconds(tick) : tick;
-    if (event.type==="setTempo") tempos.set(tick,{at,bpm:6e7/event.microsecondsPerBeat});
+    if (event.type==="setTempo") {
+      const bpm = 6e7/event.microsecondsPerBeat;
+      // Prefer the entered decimal when it encodes to the same MIDI value.
+      const rounded = Number(bpm.toFixed(2));
+      tempos.set(tick,{at,bpm:Math.round(6e7/rounded)===event.microsecondsPerBeat ? rounded : bpm});
+    }
     if (event.type==="timeSignature") {
       const {numerator,denominator,metronome,thirtyseconds} = event;
       meters.set(tick,{at,numerator,denominator,metronome,thirtyseconds});

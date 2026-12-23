@@ -12,7 +12,7 @@ export function TempoRows({rows,change,seconds,cursor}:Rows) {
   return <>
     <strong>템포 · 시작 {seconds ? "초" : "틱"} / BPM</strong>
     {rows.map(({at,bpm},i)=><div className="tempoRow" key={i}>
-      <input aria-label={`템포 ${i+1} 시작`} type="number" step={seconds ? .001 : 1} min={0}
+      <input aria-label={`템포 ${i+1} 시작`} type="number" step={seconds ? "any" : 1} min={0}
         disabled={!i} value={display(at)} onChange={e=>patch(i,{at:e.target.valueAsNumber})}/>
       <input aria-label={`BPM ${i+1}`} type="number" min={4} max={999} step="any"
         value={display(bpm)} onChange={e=>patch(i,{bpm:e.target.valueAsNumber})}/>
@@ -29,7 +29,7 @@ export function TempoEditor({score,seconds,position,apply,close}:Props) {
   const [tempos,setTempos] = useState(initial.tempos);
   const [meters,setMeters] = useState(initial.meters);
   const [error,setError] = useState("");
-  const cursor = seconds ? position : timeMap(score.ppq,score.meta).ticks(position);
+  const [cursor] = useState(()=>seconds ? position : timeMap(score.ppq,score.meta).ticks(position));
   useEffect(()=>{
     const el = dialog.current!;
     el.showModal();
@@ -47,7 +47,7 @@ export function TempoEditor({score,seconds,position,apply,close}:Props) {
     <h2>템포·박자 맵</h2>
     <p>{seconds ? "원음 기준 · 음표와 이벤트의 초 위치를 유지합니다." :
       `MIDI 기준 · 음표와 이벤트의 틱을 유지합니다. (4분음표당 ${score.ppq}틱)`}</p>
-    <p>현재 위치 {display(cursor)}{seconds ? "초" : "틱"}에 추가하고 시작점을 조정하세요.
+    <p>편집을 연 위치 {display(cursor)}{seconds ? "초" : "틱"}에 추가하고 시작점을 조정하세요.
       박자가 바뀌면 새 마디가 시작됩니다.</p>
     <div className="msTempoList">
       <TempoRows rows={tempos} change={setTempos} seconds={seconds} cursor={cursor}/>
@@ -55,7 +55,7 @@ export function TempoEditor({score,seconds,position,apply,close}:Props) {
       {meters.map((row,i)=>{
         const patch = (values:Partial<typeof row>)=>setMeters(meters.map((m,j)=>j===i ? {...m,...values} : m));
         return <div className="tempoRow" key={i}>
-          <input aria-label={`박자 ${i+1} 시작`} type="number" min={0} step={seconds ? .001 : 1} disabled={!i}
+          <input aria-label={`박자 ${i+1} 시작`} type="number" min={0} step={seconds ? "any" : 1} disabled={!i}
             value={display(row.at)} onChange={e=>patch({at:e.target.valueAsNumber})}/>
           <input aria-label={`분자 ${i+1}`} type="number" min={1} max={255}
             value={display(row.numerator)} onChange={e=>patch({numerator:e.target.valueAsNumber})}/>
