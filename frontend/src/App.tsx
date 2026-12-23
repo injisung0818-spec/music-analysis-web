@@ -1,3 +1,4 @@
+import { analysisClock } from "./midi/analysisTiming";
 import type { Generation } from "./midi/songProject";
 import { MusicCorrection, corrected, type Correction } from "./MusicCorrection";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
@@ -182,16 +183,17 @@ export default function App() {
   const correction = songs.find(song => song.id === activeSongId)?.correction;
   const analysis = useMemo(() => corrected(rawAnalysis, correction), [rawAnalysis, correction]);
   const duration = analysis?.duration ?? 0;
-  const bpm = analysis?.bpm || 120;
-  const beatLength = 60 / bpm;
-  const meter = analysis?.meter ?? 4;
+  const clock = useMemo(()=>analysisClock(rawAnalysis,correction),[rawAnalysis,correction]);
+  const pulse = clock.ticks(currentTime);
+  const bpm = Number((6e7/clock.tempo(pulse).us).toFixed(2));
+  const meter = analysis?.meter || 4;
   const estimate = (field: string, value: string) => value && value !== "--" && analysis?.uncertain?.includes(field) ? value + "?" : value;
   const bpmLabel = analysis?.bpm ? estimate("bpm", String(bpm)) : "--";
   const meterLabel = analysis?.meter && analysis.music_analysis ? estimate("meter", meter + "/4") : "--";
-  const bar = Math.max(1, Math.floor(currentTime / (beatLength * meter)) + 1);
-  const beat = Math.max(1, Math.floor((currentTime % (beatLength * meter)) / beatLength) + 1);
-  const div = Math.max(1, Math.floor((currentTime % beatLength) / (beatLength / 4)) + 1);
-  const tick = Math.max(0, Math.floor(((currentTime % (beatLength / 4)) / (beatLength / 4)) * 240));
+  const bar = Math.floor(pulse/(960*meter))+1;
+  const beat = Math.floor(pulse/960)%meter+1;
+  const div = Math.floor(pulse/240)%4+1;
+  const tick = pulse%240;
   const analysisSkipped = analysis?.music_analysis === false;
   const transportKey = analysis?.key ? estimate("key", `${analysis.key} ${modeLabel(analysis.mode)}`) : "--";
   activeSongIdRef.current = activeSongId;
@@ -364,8 +366,8 @@ export default function App() {
     const timer = window.setInterval(() => {
       const audio = firstPlayableAudio();
       const time = audio?.currentTime ?? currentTimeRef.current;
-      const beatIndex = Math.floor(time / beatLength);
-      const beatRemainder = time % beatLength;
+      const beatIndex = Math.floor(clock.ticks(time)/960);
+      const beatRemainder = time-clock.seconds(beatIndex*960);
       if (beatIndex !== metronomeBeatRef.current && beatRemainder < 0.08) {
         metronomeBeatRef.current = beatIndex;
         playMetronomeClick(beatIndex % meter === 0);
@@ -373,7 +375,7 @@ export default function App() {
     }, 20);
 
     return () => window.clearInterval(timer);
-  }, [analysis, beatLength, isPlaying, metronomeOn, meter]);
+  }, [analysis, clock, isPlaying, metronomeOn, meter]);
 
   useEffect(() => {
     if (!isPlaying || !lanesScrollRef.current || !rulerScrollRef.current) return;
@@ -897,7 +899,7 @@ export default function App() {
   return (
     <main className="appShell grid h-screen bg-panel" style={rootStyle}>
       <header className="focusHeader">
-        <ModeSwitch generation={generation} clearGeneration={()=>setGeneration(undefined)} analysis={analysis} position={currentTime} pause={() => { previewRef.current?.abort(); setIsPlaying(false); pauseAll(); }} seek={seek} />
+        <ModeSwitch generation={generation} clearGeneration={()=>setGeneration(undefined)} analysis={rawAnalysis} correction={correction} position={currentTime} pause={() => { previewRef.current?.abort(); setIsPlaying(false); pauseAll(); }} seek={seek} />
         <div className="focusClock" aria-label="현재 재생 시간">{formatTime(currentTime)}</div>
         <div className="focusTransport">
           <button aria-label="처음으로" title="처음으로" onClick={() => seek(0)}>

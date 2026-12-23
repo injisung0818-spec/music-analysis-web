@@ -1,3 +1,5 @@
+import { seedTiming } from "./analysisTiming";
+import type { Correction } from "../chords";
 import type { Generation } from "./songProject";
 import type { MasterVolumeProps } from "../MasterVolume";
 import { useEffect, useRef, useState } from "react";
@@ -13,9 +15,9 @@ import { PluginCatalog, usePluginHost } from "./PluginHost";
 import { useInputMenu } from "./InputMenu";
 import "./midi.css";
 
-type Props = { generation?:Generation; volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
+type Props = { correction?:Correction; generation?:Generation; volume: MasterVolumeProps; analysis: Analysis | null; position: number; exit: (seconds?: number) => void };
 
-export default function MidiEditor({analysis, position, exit, volume, generation}: Props) {
+export default function MidiEditor({correction,analysis, position, exit, volume, generation}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [project, setProject] = useState<Project | undefined>(generation?.project);
   const [saved, setSaved] = useState<Listing[]>([]);
@@ -54,8 +56,13 @@ export default function MidiEditor({analysis, position, exit, volume, generation
           bytes = await res.arrayBuffer();
         }
         const original = decodeMidi(bytes);
+        let edit = original;
+        if (!fromFile) {
+          try { edit = seedTiming(original,analysis!,correction); }
+          catch { if (token===request.current) setError("분석 템포를 적용할 수 없어 원본 MIDI 맵을 사용합니다."); }
+        }
         next = {id, name: fromFile ? source.name : analysis!.original_filename,
-          original, edit: original, updated: 0, jobId: fromFile ? undefined : analysis!.job_id};
+          original, edit, updated: 0, jobId: fromFile ? undefined : analysis!.job_id};
       }
       if (token === request.current) {
         initial.current = undefined;

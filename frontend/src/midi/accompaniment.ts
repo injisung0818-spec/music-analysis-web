@@ -1,3 +1,5 @@
+import { analysisTempos } from "./analysisTiming.ts";
+import { tempoEvents } from "./tempo.ts";
 import { chordError, pitches, type Correction, type Segment } from "../chords.ts";
 import type { Analysis } from "../types.ts";
 import { timeMap, type Note, type Score, type Timed, type Track } from "./model.ts";
@@ -24,22 +26,9 @@ function signature(tonality:string) {
 // Only seed an empty project. Existing notes must stay on their own tempo map.
 export function backingScore(raw:Analysis, edit?:Correction): Score {
   const ppq = 960;
-  const meta:Timed[] = [];
-  const tempo = (tick:number, bpm:number) => {
-    const microsecondsPerBeat = Math.round(60000000 / bpm);
-    if (!Number.isFinite(microsecondsPerBeat) || microsecondsPerBeat < 1 || microsecondsPerBeat > 0xffffff)
-      throw Error("MIDI로 표현할 수 없는 BPM입니다.");
-    meta.push({tick, event:{type:"setTempo", deltaTime:0, microsecondsPerBeat}});
-  };
-  tempo(0, edit?.bpm || raw.bpm || 120);
+  const meta:Timed[] = tempoEvents(ppq,analysisTempos(raw,edit),true);
   meta.push({tick:0,event:{type:"timeSignature", numerator:raw.meter || 4, denominator:4,
     metronome:24, thirtyseconds:8, deltaTime:0}});
-  if (!edit?.bpm) {
-    for (const change of raw.tempo_segments ?? []) {
-      if (change.bpm > 0 && change.start < raw.duration)
-        tempo(timeMap(ppq,meta).ticks(change.start),change.bpm);
-    }
-  }
   const map = timeMap(ppq,meta);
   function keyAt(seconds:number, label:string) {
     const sig = signature(label);
