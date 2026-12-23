@@ -1,3 +1,4 @@
+import { beatAt } from "./tempo";
 import { PluginRoute, type RouteState, type Ticket } from "./pluginRoute";
 import { aheadBlocks, blockSize, timelineEvents } from "./pluginEvents";
 import { countIn } from "./recording.ts";
@@ -443,9 +444,36 @@ export class Player {
     return this.schedule(osc, at, end + .04, 0, preview, gate);
   }
 
+  private metronome = false;
+  private nextClick = 0;
+
+  setMetronome(enabled:boolean) {
+    this.metronome = enabled;
+    if (enabled && this.timer) this.nextClick = beatAt(this.map,this.map.ticks(this.time)).start;
+  }
+
+  private click(at:number, accent:boolean) {
+    const click = this.context.createOscillator();
+    click.frequency.value = accent ? 1200 : 800;
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(.13, at);
+    gain.gain.exponentialRampToValueAtTime(.0001, at + .055);
+    click.connect(gain).connect(this.master);
+    this.schedule(click, at, at + .06);
+  }
+
   private pump = () => {
     const now = this.time;
     if (!this.recording && now >= this.until) { this.pause(0); return; }
+    if (this.metronome) {
+      if (this.map.seconds(this.nextClick)<now-.15) this.nextClick = beatAt(this.map,this.map.ticks(now)).start;
+      while (this.map.seconds(this.nextClick)<=now+.14) {
+        const at = this.map.seconds(this.nextClick);
+        const beat = beatAt(this.map,this.nextClick);
+        if (at>=now-.005 && (this.recording || at<this.until)) this.click(this.origin+at,beat.beat===1);
+        this.nextClick = beat.next;
+      }
+    }
     this.preload(now);
     for (const lane of this.lanes) {
       while (lane.cursor < lane.notes.length) {
@@ -501,13 +529,7 @@ export class Player {
     const first = this.context.currentTime + Math.max(this.lead, beats ? .024 : 0);
     for (let i = 0; i < beats; i++) {
       const at = first + i * interval;
-      const click = this.context.createOscillator();
-      click.frequency.value = i % (beats / bars) === 0 ? 1200 : 800;
-      const gain = this.context.createGain();
-      gain.gain.setValueAtTime(.13, at);
-      gain.gain.exponentialRampToValueAtTime(.0001, at + .055);
-      click.connect(gain).connect(this.master);
-      this.schedule(click, at, at + .06);
+      this.click(at,i % (beats / bars) === 0);
     }
     const downbeat = first + beats * interval;
     this.begin(position, downbeat);
@@ -528,6 +550,7 @@ export class Player {
 
   private begin(position: number, at = this.context.currentTime + Math.max(.024, this.lead)) {
     this.origin = at - position;
+    this.nextClick = beatAt(this.map,this.map.ticks(position)).start;
     if (this.original && position < this.original.duration) {
       const source = this.context.createBufferSource();
       source.buffer = this.original;

@@ -1,8 +1,9 @@
+import type { Tempo } from "./midi/tempo.ts";
 import type { Chord } from "./types";
 
 export type Segment = Pick<Chord, "label" | "start" | "end">;
 export type ChordChange = { index: number; before: Segment; after: Segment };
-export type Correction = { bpm?: number; tonality?: string; chords?: ChordChange[] };
+export type Correction = { tempos?:Tempo[]; bpm?: number; tonality?: string; chords?: ChordChange[] };
 
 const roots: Record<string, number> = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
 const intervals: Record<string, number[]> = {

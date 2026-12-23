@@ -169,3 +169,16 @@
   .msTrackControls .msPlugin {flex-wrap:wrap}
   .msPlugin select {flex-basis:100%}
 }
+
+.msTempo {width:min(480px,94vw);padding:20px;border:1px solid #47515f;border-radius:12px;background:#1d222a;color:inherit;white-space:normal}
+.msTempo[open] {display:flex;flex-direction:column;gap:12px}
+.msTempo::backdrop {background:#0009}
+.msTempo :is(h2,p) {margin:0;line-height:1.5}
+.msTempo p {color:#bac6d4}
+.msTempo [role=alert] {color:#ffcb88}
+.msTempoList {display:grid;gap:8px;overflow:auto;padding:2px}
+.msTempoList strong {font:600 13px system-ui;margin-top:8px}
+.msTempo footer {display:flex;justify-content:flex-end;gap:8px}
+.msTempo .tempoRow {display:flex;align-items:center;gap:6px}
+.msTempo .tempoRow input {flex:1;min-width:0;width:80px;cursor:text}
+.msTempo .tempoRow input:first-child {flex:1.5}

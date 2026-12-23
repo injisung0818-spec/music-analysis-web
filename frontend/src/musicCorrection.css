@@ -57,3 +57,8 @@
 .chordActions button { flex: auto; }
 .chordEditor button:is(.saveChord,[aria-pressed=true]) { background: #375982; border-color: #7199ca; }
 .chordEditor button:disabled { opacity: .5; cursor: default; }
+
+.musicCorrection .tempoRow {display:flex;gap:4px;min-width:0}
+.musicCorrection .tempoRow input {min-width:0;flex:1}
+.musicCorrection input[type=checkbox] {width:auto}
+.musicCorrection :is(:disabled,input[readonly]) {opacity:.55}

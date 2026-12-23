@@ -1,3 +1,6 @@
+import { analysisTempos } from "./midi/analysisTiming";
+import { TempoRows } from "./midi/TempoEditor";
+import { tempoEvents } from "./midi/tempo";
 import type { OpenGeneration } from "./midi/songProject";
 import { useState } from "react";
 import type { Analysis, MusicSegment } from "./types";
@@ -15,8 +18,8 @@ export function corrected(raw: Analysis | null, edit?: Correction) {
   if (!raw || !edit) return raw;
   const [key, mode] = edit.tonality?.split(" ") ?? [raw.key, raw.mode];
   return {
-    ...raw, chords:restoreChords(raw.chords, raw.duration, edit.chords), key, mode, bpm: edit.bpm ?? raw.bpm,
-    uncertain: raw.uncertain?.filter(f => !(f === "bpm" && edit.bpm || f === "key" && edit.tonality))
+    ...raw, chords:restoreChords(raw.chords, raw.duration, edit.chords), key, mode, bpm: edit.tempos?.[0]?.bpm ?? edit.bpm ?? raw.bpm,
+    uncertain: raw.uncertain?.filter(f => !(f === "bpm" && (edit.bpm || edit.tempos) || f === "key" && edit.tonality))
   };
 }
 
@@ -55,6 +58,9 @@ export function MusicCorrection({ raw, edit, save, seek, output, generate, stora
 }) {
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [points,setPoints] = useState(()=>analysisTempos(raw,{tempos:edit?.tempos}));
+  const [custom,setCustom] = useState(!!edit?.tempos);
+  const [error,setError] = useState("");
   const confidence = (field: "bpm" | "key") => {
     const score = raw.confidence?.[field];
     if (score == null || !(field === "bpm" ? raw.bpm : raw.key)) return "정보 없음";
@@ -64,12 +70,17 @@ export function MusicCorrection({ raw, edit, save, seek, output, generate, stora
   const profiles = raw.candidates?.key;
   return <section className="musicCorrection">
     {storageFailed && <span role="alert" className="lowScore">곡 정보를 저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인하세요.</span>}
-    <span>BPM 신뢰도 {confidence("bpm")}{edit?.bpm && " · 수동"}</span>
+    <span>BPM 신뢰도 {confidence("bpm")}{(edit?.bpm || edit?.tempos) && " · 수동"}</span>
     <span>키 신뢰도 {confidence("key")}{edit?.tonality && " · 수동"}</span>
     {tempos?.ambiguous && <span className="lowScore">반속·배속 후보를 확인하세요.</span>}
     {!!raw.tempo_segments?.length && <span className="lowScore">구간마다 추정 템포가 다릅니다.</span>}
     {raw.modulation && <span className="lowScore">전조 가능성이 있습니다.</span>}
-    <button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "닫기" : "분석 비교 및 수정"}</button>
+    <button aria-expanded={open} onClick={() => {
+      setCustom(!!edit?.tempos);
+      setPoints(analysisTempos(raw,{tempos:edit?.tempos}));
+      setError("");
+      setOpen(!open);
+    }}>{open ? "닫기" : "분석 비교 및 수정"}</button>
     {!!raw.chords.length && <button aria-expanded={editing} onClick={() => setEditing(!editing)}>
       {editing ? "코드 편집 닫기" : edit?.chords ? "코드 편집 · 수동" : "코드 편집"}
     </button>}
@@ -79,7 +90,14 @@ export function MusicCorrection({ raw, edit, save, seek, output, generate, stora
       const data = new FormData(event.currentTarget);
       const bpm = Number(data.get("bpm")) || undefined;
       const tonality = String(data.get("tonality") || "") || undefined;
-      save(bpm || tonality || edit?.chords ? { bpm, tonality, chords:edit?.chords } : undefined);
+      if (custom) {
+        try {
+          tempoEvents(960,points,true);
+          if (points.some(p=>p.at>=raw.duration)) throw Error("곡이 끝나기 전의 시각을 입력하세요.");
+        } catch (e) { setError(e instanceof Error ? e.message : "템포를 확인하세요."); return; }
+      }
+      save(bpm || custom || tonality || edit?.chords ? { bpm, tonality, chords:edit?.chords,
+        tempos:custom ? [...points].sort((a,b)=>a.at-b.at) : undefined } : undefined);
       setOpen(false);
     }}>
       <strong>자동 분석 · {raw.bpm || "—"} BPM · {raw.key || "—"} {raw.mode}</strong>
@@ -101,12 +119,15 @@ export function MusicCorrection({ raw, edit, save, seek, output, generate, stora
       <Sections title="코드와 후보" items={raw.chords} threshold={.7} seek={seek}
         label={s => s.candidates?.map(c => c.label + " " + c.score.toFixed(2)).join(" · ") || s.label} />
       {raw.chords.some(c => c.candidates) && <small>코드는 선택한 후보부터 표시합니다. 후보 점수가 비슷하면 신뢰도가 낮아집니다.</small>}
-      <label>BPM<input type="number" name="bpm" min="1" max="999" step="0.01" placeholder="자동" defaultValue={edit?.bpm}/></label>
+      <label>구간별 템포 보정<input type="checkbox" checked={custom} onChange={e=>setCustom(e.target.checked)}/></label>
+      {custom && <TempoRows rows={points} change={setPoints} seconds cursor={0}/>}
+      {error && <span role="alert" className="lowScore">{error}</span>}
+      <label>전체 BPM<input readOnly={custom} type="number" name="bpm" min="4" max="999" step="0.01" placeholder="자동" defaultValue={edit?.bpm}/></label>
       <label>키<select name="tonality" defaultValue={edit?.tonality ?? ""}>
         <option value="">자동</option>
         {keys.map(key => <option key={key}>{key}</option>)}
       </select></label>
-      <small>이 브라우저의 곡 표시와 메트로놈에 적용됩니다. MIDI와 내보내기 파일은 원본을 유지합니다.</small>
+      <small>자동 분석 목록은 서버 원본입니다. 구간 보정 중에는 전체 BPM을 보관만 합니다. 구간 보정을 끄고 전체 BPM을 비우면 자동 템포를 사용합니다. 이 브라우저의 표시·메트로놈과 새 MIDI 프로젝트에 적용되며 저장한 MIDI 맵과 서버 원본은 유지됩니다.</small>
       <button type="submit">저장</button>
       <button type="button" onClick={() => { save(edit?.chords ? {chords:edit.chords} : undefined); setOpen(false); }}>자동 분석값 복원</button>
     </form>}

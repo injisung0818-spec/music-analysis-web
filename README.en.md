@@ -110,12 +110,12 @@ Use **곡 다시 분석** in the song menu to recompute BPM, key and chords from
 
 Open **곡 분석 → 분석 비교 및 수정** from the library. Use **곡 다시 분석** for older songs. Select a segment to jump to its start.
 
-- **BPM** compares mean beat intervals, grid regression, autocorrelation and attack spacing in the mix and drums. Check the alternatives when half or double time is plausible. Local estimates appear when they differ by at least 10%. MIDI retains a single tempo and absolute note timing.
+- **BPM** compares mean beat intervals, grid regression, autocorrelation and attack spacing in the mix and drums. Check the alternatives when half or double time is plausible. Local estimates appear when they differ by at least 10%. The server-generated MIDI retains a single tempo and absolute note timing.
 - **Key** combines tuning-corrected mix, accompaniment and bass chroma. Compare the KK and Temperley choices and the three highest mean correlations. Different strong local keys suggest possible modulation.
 - **Chords** follow beats, harmonic changes, bass notes and the surrounding progression. The zoomed-out timeline can show dominant chords. Expand **코드와 후보** for all intervals, including brief changes and alternative labels. `N` marks an unresolved chord.
 - **Confidence** is a heuristic score from 0 to 1. It does not estimate the probability of a correct answer. Sparse beats, conflicting methods or close key and chord candidates reduce confidence. Low scores are marked below 0.60 for BPM and key and below 0.70 for chords.
 
-Save either field to keep the correction for that song in this browser. Clear BPM or select automatic key to restore one field. **자동 분석값 복원** resets both. BPM and key corrections affect the display and metronome. Resetting them leaves saved chord edits intact. [Scoring, evaluation, calibration and limitations](backend/music-evaluation.md)
+Save either field to keep the correction for that song in this browser. **자동 분석값 복원** resets tempo segments, global BPM and key while retaining saved chord edits. [Scoring, evaluation, calibration and limitations](backend/music-evaluation.md)
 
 **Edit and compare chord segments**
 
@@ -128,7 +128,7 @@ Save either field to keep the correction for that song in this browser. Clear BP
 
 1. In **곡 분석 → 코드 편집 → MIDI 반주**, choose a track name, instrument and velocity (1–127, default 88). The default block pattern holds all chord tones together until the next chord. The bar and beat patterns repeat the block at each respective boundary. Chord changes take effect immediately, including between beats. `N` creates rests. The key guides octave placement while preserving chord tones.
 2. **원본 반주** (Original) and **편집 반주** (Edited) audition just the accompaniment in the same edited time window with the same instrument, pattern and velocity. Press **반주 중지** to stop. The existing chord preview buttons still use a simple synthesized tone.
-3. **반주 생성 · 피아노 롤 열기** generates the whole song from the current draft. Use **코드 저장** separately to save the corrections. The editor first loads the song’s saved MIDI project, then its analysis MIDI if no edit exists. Existing MIDI tempo and meter changes take precedence. If neither exists, it creates a 960 PPQ project using analysis and corrections. A manual BPM overrides local tempo estimates.
+3. **반주 생성 · 피아노 롤 열기** generates the whole song from the current draft. Use **코드 저장** separately to save the corrections. The editor first loads the song’s saved MIDI project, then its analysis MIDI if no edit exists. Accompaniment follows the saved project’s tempo and meter. If neither exists, it creates a 960 PPQ project using analysis and corrections. New projects prefer custom segments, then manual BPM, then local tempo estimates.
 4. The new track uses an unused channel, excluding drum channel 10. Generation stops if no channel is free or every chord is silent. After confirmation, regeneration replaces only the marked accompaniment, including hand-edited notes on that track. Other tracks with the same name stay intact. Undo or redo the entire generation in one step.
 5. Edit in the piano roll and click **저장** to keep notes and settings in the song’s browser project. Download **전체 MIDI** for the ensemble or use the track download in the mixer. Standard MIDI files retain notes and instrument programs but omit the generation marker and undo history.
 
@@ -139,6 +139,14 @@ When Other contains a strings candidate, local YAMNet checks relatively weak dru
 From backend, run `python -m unittest discover -s tests -v` and `python tests/verify_downloads.py http://127.0.0.1:8000/api/jobs/JOB_ID`. Add `--source song.mp3 --soundfont GM.sf2` for FluidSynth comparison.
 
 ### MIDI mode and piano roll
+
+**Tempo and meter maps**
+
+1. In **분석 비교 및 수정** (Compare and edit), enable **구간별 템포 보정** (Custom tempo segments). Add, change or delete start times in seconds and BPM values, then save. Turning segments off restores the stored global BPM. Clear it as well to use automatic estimates. Corrections affect the song display, metronome and new MIDI projects in this browser. Server analysis, server downloads and saved MIDI maps remain intact.
+2. In **내 편집본** (My edit), seek to a position and open **템포·박자** (Tempo and meter). Edit tempo and meter independently. The first row of each stays at zero. Use 4–999 BPM, a numerator from 1 to 255 and a power-of-two denominator from 1 to 128. Two changes of the same kind cannot share a tick.
+3. Analyzed songs and projects with attached reference audio use seconds. Both note endpoints, controllers, bends and other events move to the nearest new tick for their original time. The edit is rejected if rounding collapses a note. Standalone MIDI without reference audio keeps musical ticks and changes playback time.
+4. **맵 적용** (Apply map) pauses playback and commits the entire map as one undo step. Click **저장** to keep it in this browser. Meter changes end the previous bar immediately and start a new downbeat. Tempo changes alone preserve bar boundaries. **메트로놈** (Metronome) clicks on each denominator unit and accents the first beat.
+5. Full and single-track MIDI, staff notation, PDF and MusicXML use the current version’s map. Save before generating new chord accompaniment so it uses your latest map. Display rounding never changes MIDI ticks.
 
 **Staff notation by track**
 
