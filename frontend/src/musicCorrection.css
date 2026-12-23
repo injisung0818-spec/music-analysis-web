@@ -61,4 +61,4 @@
 .musicCorrection .tempoRow {display:flex;gap:4px;min-width:0}
 .musicCorrection .tempoRow input {min-width:0;flex:1}
 .musicCorrection input[type=checkbox] {width:auto}
-.musicCorrection :disabled {opacity:.55}
+.musicCorrection :is(:disabled,input[readonly]) {opacity:.55}

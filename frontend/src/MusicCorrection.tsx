@@ -122,12 +122,12 @@ export function MusicCorrection({ raw, edit, save, seek, output, generate, stora
       <label>구간별 템포 보정<input type="checkbox" checked={custom} onChange={e=>setCustom(e.target.checked)}/></label>
       {custom && <TempoRows rows={points} change={setPoints} seconds cursor={0}/>}
       {error && <span role="alert" className="lowScore">{error}</span>}
-      <label>전체 BPM<input disabled={custom} type="number" name="bpm" min="4" max="999" step="0.01" placeholder="자동" defaultValue={edit?.bpm}/></label>
+      <label>전체 BPM<input readOnly={custom} type="number" name="bpm" min="4" max="999" step="0.01" placeholder="자동" defaultValue={edit?.bpm}/></label>
       <label>키<select name="tonality" defaultValue={edit?.tonality ?? ""}>
         <option value="">자동</option>
         {keys.map(key => <option key={key}>{key}</option>)}
       </select></label>
-      <small>위 템포 목록은 서버 원본입니다. 구간 보정을 끄고 전체 BPM을 비우면 자동 템포를 사용합니다. 이 브라우저의 표시·메트로놈과 새 MIDI 프로젝트에 적용되며 저장한 MIDI 맵과 서버 원본은 유지됩니다.</small>
+      <small>자동 분석 목록은 서버 원본입니다. 구간 보정 중에는 전체 BPM을 보관만 합니다. 구간 보정을 끄고 전체 BPM을 비우면 자동 템포를 사용합니다. 이 브라우저의 표시·메트로놈과 새 MIDI 프로젝트에 적용되며 저장한 MIDI 맵과 서버 원본은 유지됩니다.</small>
       <button type="submit">저장</button>
       <button type="button" onClick={() => { save(edit?.chords ? {chords:edit.chords} : undefined); setOpen(false); }}>자동 분석값 복원</button>
     </form>}
