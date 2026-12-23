@@ -253,6 +253,17 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     dirty.current = next !== (saved ?? project.edit);
     report("");
   }
+  function changeTiming(next:Score, seconds:boolean) {
+    if (readonly) return;
+    const engine = player.current!;
+    const at = engine.playing ? engine.time : position;
+    const after = seconds ? at : timeMap(next.ppq,next.meta).seconds(map.ticks(at));
+    const before = {ids,focus,target,position:at};
+    engine.pause(after);
+    setPlaying(false);
+    setPosition(after);
+    commit(next,{before,after:{...before,position:after}});
+  }
   function applyVelocity(scope: VelocityScope, mode: VelocityMode, value: number) {
     if (readonly) return;
     const next = editVelocity(edit, scope, mode, value);
@@ -316,6 +327,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
       const control = e.target as HTMLElement;
+      if (control.closest(".msTempo")) return;
       const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
       if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
@@ -382,7 +394,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
       {!recording && <ExportMidi score={score} name={project.name}/>}
     </header>
-    <Transport volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
+    <Transport score={score} readonly={readonly || saving} applyTiming={changeTiming} volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
       recording={{active: recording, remaining, grid, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
       stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}

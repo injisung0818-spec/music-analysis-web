@@ -214,10 +214,11 @@ export function timeMap(ppq: number, meta: Timed[]) {
       if (before(list[mid])) lo = mid;
       else hi = mid;
     }
-    return list[lo];
+    return lo;
   }
-  const tempo = (tick: number) => lastAt(tempos, t => t.tick <= tick);
-  const meter = (tick: number) => lastAt(meters, t => t.tick <= tick);
+  const tempo = (tick: number) => tempos[lastAt(tempos, t => t.tick <= tick)];
+  const meter = (tick: number) => meters[lastAt(meters, t => t.tick <= tick)];
+  const nextMeter = (tick:number) => meters[lastAt(meters, t=>t.tick<=tick)+1];
   const seconds = (tick: number) => {
     const t = tempo(tick);
     return t.sec + (tick - t.tick) * t.us / (ppq * 1e6);
@@ -231,10 +232,10 @@ export function timeMap(ppq: number, meta: Timed[]) {
     }
   }
   function ticks(seconds: number) {
-    const t = lastAt(tempos, t => t.sec <= seconds);
+    const t = tempos[lastAt(tempos, t => t.sec <= seconds)];
     return Math.round(t.tick + (seconds - t.sec) * ppq * 1e6 / t.us);
   }
-  return { ticks, seconds, tempo, meter, meters };
+  return { ticks, seconds, tempo, meter, meters, nextMeter };
 }
 
 export type TimeMap = ReturnType<typeof timeMap>;

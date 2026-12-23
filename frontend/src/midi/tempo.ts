@@ -92,5 +92,5 @@ export function beatAt(map:TimeMap, tick:number) {
   const index = Math.floor((tick-m.tick)/m.unit);
   const start = m.tick+index*m.unit;
   return {bar:m.bar+Math.floor(index/m.beats),beat:index%m.beats+1,start,
-    next:Math.min(start+m.unit,map.meter(start+m.unit).tick>start ? map.meter(start+m.unit).tick : Infinity)};
+    next:Math.min(start+m.unit,map.nextMeter(start)?.tick ?? Infinity)};
 }

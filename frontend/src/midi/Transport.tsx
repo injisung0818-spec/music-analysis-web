@@ -1,3 +1,6 @@
+import { TempoEditor } from "./TempoEditor";
+import { beatAt } from "./tempo";
+import type { Score } from "./model";
 import { useEffect, useState, type MutableRefObject } from "react";
 import { Paperclip, Pause, Play, Square } from "lucide-react";
 import { MasterVolume, type MasterVolumeProps } from "../MasterVolume";
@@ -9,6 +12,7 @@ import { type Mix, type Player } from "./synth";
 import { loadAudio, saveAudio, type Project } from "./storage";
 
 type Props = {
+  score:Score; readonly:boolean; applyTiming:(score:Score,seconds:boolean)=>void;
   recording?: { active: boolean; remaining: number; enabled: boolean; grid: string; toggle: (bars: number, timing: RecordingTiming) => void };
   volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
@@ -22,12 +26,17 @@ export function Transport(p: Props) {
   const [mix, setMix] = useState<Mix>("midi");
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState<"원음" | "스템 믹스" | "연결 음원">();
+  const [checked,setChecked] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const [click,setClick] = useState(false);
   const [ready, setReady] = useState(false);
   const tick = map.ticks(position);
   const meter = map.meter(tick);
+  const {bar,beat} = beatAt(map,tick);
   useEffect(() => {
     let active = true;
     loadAudio(project.id).catch(() => undefined).then(audio => {
+      if (active) setChecked(true);
       if (active) setSource(audio ? "원음" : project.jobId ? "스템 믹스" : undefined);
     });
     return () => { active = false; };
@@ -87,6 +96,14 @@ export function Transport(p: Props) {
     <input type="range" min={0} max={p.duration} step=".001" value={position} disabled={recording?.active} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
     <span>{clockText(p.duration)}</span>
     <MasterVolume {...p.volume}/>
+    <button disabled={p.readonly || loading || !checked} onClick={()=>setEditing(true)}>템포·박자</button>
+    {editing && <TempoEditor score={p.score} seconds={!!source} position={position}
+      apply={next=>p.applyTiming(next,!!source)} close={()=>setEditing(false)}/>}
+    <button aria-pressed={click} onClick={()=>{
+      p.player.current?.setMetronome(!click);
+      setClick(!click);
+    }}>메트로놈</button>
+    <span>{bar}마디 {beat}박</span>
     <b>{Number((6e7 / map.tempo(tick).us).toFixed(1))} BPM</b>
     <b>{meter.beats}/{meter.denominator}</b>
     <div className="msGroup">
