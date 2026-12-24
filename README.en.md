@@ -140,6 +140,15 @@ From backend, run `python -m unittest discover -s tests -v` and `python tests/ve
 
 ### MIDI mode and piano roll
 
+**Drum steps**
+
+1. In MIDI mode, open **내 편집본 → 드럼 스텝** (My edit → Drum steps). Choose a channel 10 track or click **드럼 트랙 추가** (Add drum track) if none exists. The rows use GM kicks (35, 36), snares (38, 40) and hi-hats (42, 44, 46).
+2. Use **이전** (Previous), **다음** (Next) or **현재 마디** (Current bar) to navigate. The grid is shared with the piano roll. Sixteenth notes give 16 steps in 4/4 and 12 in 6/8. Triplet grids are available. A meter change starts a new bar.
+3. Click an empty pad to add a hit at velocity 100 or a colored pad to delete it. Type 1–127 below the pad and press Enter to apply or Esc to cancel. Editing velocity keeps the original length. New hits end at the next step or the next same-pitch onset, whichever comes first. An earlier hit that still sounds blocks insertion.
+4. Only exact grid onsets appear. Changing the grid never moves notes. Edit off-grid hits, stacked hits in the same cell and other percussion in the piano roll.
+5. **드럼 루프 재생** (Loop drums) pauses song playback and repeats all hits in one bar of the selected track using the tempo map. Mute, solo and volume apply. Click **루프 정지** (Stop loop), change the bar, track or view, or start normal playback to stop looping. Bars shorter than 50 ms cannot loop.
+6. Undo, redo and **저장** (Save) are shared with the piano roll. Download the track in the mixer or use **전체 MIDI** (Full MIDI). Repetitions do not duplicate notes in the file.
+
 **Tempo and meter maps**
 
 1. In **분석 비교 및 수정** (Compare and edit), enable **구간별 템포 보정** (Custom tempo segments). Add, change or delete start times in seconds and BPM values, then save. Turning segments off restores the stored global BPM. Clear it as well to use automatic estimates. Corrections affect the song display, metronome and new MIDI projects in this browser. Server analysis, server downloads and saved MIDI maps remain intact.
