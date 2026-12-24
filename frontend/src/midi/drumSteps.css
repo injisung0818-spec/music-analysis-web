@@ -1,0 +1,16 @@
+.dsNav strong {color:var(--aqua);min-width:48px;text-align:center}
+.dsScroll {overflow:auto;min-height:0;flex:1;background:#15171c}
+.dsScroll table {width:100%;border-spacing:0;font-size:12px;font-variant-numeric:tabular-nums}
+.dsScroll th {padding:7px;background:#1f232b;color:#acb7c7}
+.dsScroll th:first-child {position:sticky;left:0;z-index:1;text-align:left;white-space:nowrap;min-width:124px}
+.dsScroll thead th {position:sticky;top:0;z-index:2}
+.dsScroll thead th:first-child {z-index:3}
+.dsScroll small {color:var(--pad);margin-right:9px}
+.dsScroll td {padding:2px 3px;min-width:48px;height:45px;vertical-align:top;border-bottom:1px solid #282c32}
+.dsScroll [data-beat=true] {border-left:2px solid #495363}
+.dsScroll td[data-current=true] {background:#283b46}
+.dsScroll th[aria-current=step] {color:#101820;background:var(--aqua)}
+.midiStudio .dsScroll button {display:block;width:100%;height:40px;background:#292f39}
+.midiStudio .dsScroll button[aria-pressed=true] {background:var(--pad);color:#1a202a;height:20px;border:0;border-radius:5px 5px 0 0}
+.midiStudio .dsScroll input[type=number] {display:block;width:100%;height:20px;text-align:center;padding:0;color:var(--pad);background:#1b1e24;border-radius:0 0 5px 5px;appearance:textfield;cursor:text}
+.dsScroll input::-webkit-inner-spin-button {appearance:none}

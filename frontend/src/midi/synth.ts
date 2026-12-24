@@ -1,3 +1,4 @@
+import { drumPhrase, type DrumBar } from "./drumSteps";
 import { beatAt } from "./tempo";
 import { PluginRoute, type RouteState, type Ticket } from "./pluginRoute";
 import { aheadBlocks, blockSize, timelineEvents } from "./pluginEvents";
@@ -17,6 +18,7 @@ export type Mix = "midi" | "audio" | "both";
 
 type Point = { time: number; value: number };
 type Preview = {
+  loopTrack?: string;
   sources: Set<AudioScheduledSourceNode>;
   finished: () => void;
 };
@@ -159,7 +161,7 @@ export class Player {
   }
 
   configure(score: Score, map: TimeMap) {
-    this.stopPreview();
+    if (!this.preview?.loopTrack || this.map!==map) this.stopPreview();
     this.map = map;
     this.midiDuration = map.seconds(durationTicks(score));
     this.until = Math.max(this.midiDuration, this.original?.duration ?? 0);
@@ -167,6 +169,7 @@ export class Player {
     this.lanes = score.tracks
       .filter(t => !t.muted && (!solo || t.solo))
       .map(t => laneFor(t, map));
+    if (this.preview?.loopTrack && !this.lanes.some(l=>l.id===this.preview?.loopTrack)) this.stopPreview();
     for (const [id, {route}] of this.plugins) {
       const track = score.tracks.find(t => t.id === id);
       if (track?.plugin?.cid !== route.state.cid || track.events.some(e => e.event.type === "pitchBend") ||
@@ -208,6 +211,55 @@ export class Player {
     }
     preview.sources.clear();
     preview.finished();
+  }
+
+  loopDrums(id:string, bar:DrumBar, cursor:(tick:number|null)=>void) {
+    const findLane = ()=>this.lanes.find(l=>l.id===id && l.drums);
+    let lane = findLane();
+    if (!lane) throw Error("드럼 트랙의 음소거·솔로 설정을 확인하세요.");
+    const map = this.map;
+    let phrase = drumPhrase(map,lane.notes,bar);
+    const {start,duration} = phrase;
+    if (duration<.05) throw Error("50ms 미만인 마디는 반복할 수 없습니다.");
+    this.pause(this.time);
+    this.stopPreview();
+    const preview:Preview = {loopTrack:id,sources:new Set(),finished:()=>{
+      clearInterval(timer);
+      cursor(null);
+    }};
+    this.preview = preview;
+    const stop = ()=>{ if (this.preview===preview) this.stopPreview(); };
+    const origin = this.context.currentTime+.04;
+    let through = 0;
+    const pump = ()=>{
+      if (this.preview!==preview) return;
+      const current = findLane();
+      if (!current) return stop();
+      if (current!==lane) {
+        lane = current;
+        phrase = drumPhrase(map,lane.notes,bar);
+      }
+      // Schedule on the audio clock across wraps. Do not restart the transport
+      // or replay missed cycles after the browser suspends a background tab.
+      const now = Math.max(0,this.context.currentTime-origin);
+      cursor(map.ticks(start+now%duration));
+      const from = Math.max(through,now);
+      through = now+.1;
+      for (let cycle=Math.floor(from/duration);cycle*duration<through;cycle++) {
+        for (const {note,time,stop:end} of phrase.hits) {
+          const at = cycle*duration+(time-start);
+          if (at>=through) break;
+          if (at<from) continue;
+          const level = volumeAt(current,time)*note.velocity/127;
+          this.sound({drums:true,bends:[],pitch:note.pitch,level,program:programAt(current,time)},
+            time,time,end,origin+at,preview);
+        }
+      }
+    };
+    const timer = window.setInterval(pump,30);
+    void this.context.resume().catch(stop);
+    pump();
+    return stop;
   }
 
   async previewVoice(track: Track, finished: () => void) {
@@ -358,7 +410,7 @@ export class Player {
         gate.disconnect();
       }
       sources.delete(source);
-      if (preview && this.preview === preview && !sources.size) this.stopPreview();
+      if (preview && !preview.loopTrack && this.preview === preview && !sources.size) this.stopPreview();
     };
     if (source instanceof AudioBufferSourceNode) source.start(start, offset);
     else source.start(start);
@@ -563,6 +615,7 @@ export class Player {
   }
 
   pause(position: number) {
+    if (this.preview?.loopTrack) this.stopPreview();
     this.recording = false;
     clearTimeout(this.preparing);
     this.preparing = 0;

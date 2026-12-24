@@ -1,3 +1,5 @@
+import { DrumSequencer } from "./DrumSequencer";
+import { addDrumTrack } from "./drumSteps";
 import type { Generation } from "./songProject";
 import type { MasterVolumeProps } from "../MasterVolume";
 import { PluginCatalog, PluginPlayback } from "./PluginHost";
@@ -75,7 +77,9 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   const [clipboard, copy] = useState<Entry[]>([]);
   const [grid, setGrid] = useState("1/16");
   const [magnet, setMagnet] = useState(true);
-  const [staff, setStaff] = useState(false);
+  const [view, setView] = useState<"roll"|"staff"|"drums">("roll");
+  const staff = view==="staff";
+  const drums = view==="drums";
   const [draw, setDraw] = useState(false);
   const [manualZoom, setManualZoom] = useState<number>(DEFAULT_ZOOM);
   const [fitTimeline, setFitTimeline] = useState(false);
@@ -331,6 +335,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
       if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
+      if (drums && k!=="Space" && !(mod && ["KeyS","KeyZ","KeyY"].includes(k))) return;
       if (staff && k !== "Space" && !(mod && k === "KeyS")) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
@@ -375,6 +380,15 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     if (id) setTarget(id);
     select(new Set());
   }
+  const drumTracks = score.tracks.filter(t=>t.channel===9);
+  const drumTrack = drumTracks.find(t=>t.id===target) ?? drumTracks[0];
+  function createDrums() {
+    if (readonly || drumTrack) return;
+    const id = newId();
+    const before = {ids,focus,target,position};
+    commit(addDrumTrack(score,id),{before,after:{ids:new Set(),focus:id,target:id,position}});
+    chooseTrack(id);
+  }
   const singleOff = readonly || selected.length !== 1;
   return <>
     <header className="msBar">
@@ -408,13 +422,27 @@ export function Session({generation, input, inputMenu, project, initialTime, men
           update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)}, undefined, patch.volume !== undefined)}/>
         </PluginPlayback.Provider>
       }>
-        <section className="msMain" aria-label={staff ? "오선보" : "피아노 롤"}>
+        <section className="msMain" aria-label={drums ? "드럼 스텝" : staff ? "오선보" : "피아노 롤"}>
           <div className="msBar msTools">
             <div className="msGroup" role="group" aria-label="MIDI 보기">
-              <button aria-pressed={!staff} onClick={()=>setStaff(false)}>피아노 롤</button>
-              <button aria-pressed={staff} onClick={()=>setStaff(true)}>오선보</button>
+              <button aria-pressed={view==="roll"} onClick={()=>setView("roll")}>피아노 롤</button>
+              <button aria-pressed={drums} onClick={()=>{
+                if (!drums && drumTrack && !recording) chooseTrack(drumTrack.id);
+                setView("drums");
+              }}>드럼 스텝</button>
+              <button aria-pressed={staff} onClick={()=>setView("staff")}>오선보</button>
             </div>
-            {staff ? <>
+            {drums ? <>
+              {drumTrack && <select aria-label="드럼 트랙" value={drumTrack.id} disabled={recording}
+                onChange={e=>chooseTrack(e.target.value)}>
+                {drumTracks.map((t,i)=><option key={t.id} value={t.id}>{i+1}. {t.name}</option>)}
+              </select>}
+              <select value={grid} disabled={recording} aria-label="스텝 격자" onChange={e=>setGrid(e.target.value)}>
+                {Object.keys(grids).map(g=><option key={g}>{g}</option>)}
+              </select>
+              {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
+              {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+            </> : staff ? <>
               <select aria-label="악보 트랙" value={staffTrack?.id ?? ""} onChange={e=>chooseTrack(e.target.value)}>
                 {score.tracks.map((t,i)=><option key={t.id} value={t.id}>{i+1}. {t.name}</option>)}
               </select>
@@ -444,7 +472,13 @@ export function Session({generation, input, inputMenu, project, initialTime, men
             {btn("곡 전체 보기", <MoveHorizontal/>, () => setFitTimeline(true), false, fitTimeline)}
             </>}
           </div>
-          {staff ? <Suspense fallback={<p>악보 준비 중…</p>}>
+          {drums ? drumTrack ?
+            <DrumSequencer {...{score,map,tick,readonly,recording,commit,newId,report}} track={drumTrack}
+              divisions={grids[grid]} loop={(bar,cursor)=>player.current!.loopDrums(drumTrack.id,bar,cursor)}/> :
+            <div className="msBar">채널 10 드럼 트랙이 없습니다.
+              <button disabled={readonly} onClick={createDrums}>드럼 트랙 추가</button>
+            </div>
+          : staff ? <Suspense fallback={<p>악보 준비 중…</p>}>
             <Staff title={project.name} score={score} track={staffTrack} tick={tick} locked={recording}
               seek={start=>seek(map.seconds(start))}/>
           </Suspense> : <>
