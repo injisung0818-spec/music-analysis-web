@@ -1,24 +1,17 @@
-import { readEffects } from "./effects";
 import { openDB, type DBSchema } from "idb";
-import type { Score } from "./model";
+import { readProject, type Project } from "./projectFormat.ts";
+export type { Project } from "./projectFormat.ts";
 
-export interface Project {
-  id: string;
-  name: string;
-  original: Score;
-  edit: Score;
-  updated: number;
-  jobId?: string;
-}
+const databaseVersion = 1;
 export type Listing = Pick<Project, "id" | "name" | "updated" | "jobId">;
 interface MidiDB extends DBSchema {
-  projects: { key: string; value: Project };
+  projects: { key: string; value: unknown };
   titles: { key: string; value: Listing };
   audio: { key: string; value: Blob };
 }
 let db: ReturnType<typeof openDB<MidiDB>> | undefined;
 function open() {
-  return db ??= openDB<MidiDB>("music-analysis-midi", 1, {
+  return db ??= openDB<MidiDB>("music-analysis-midi", databaseVersion, {
     upgrade(database) {
       database.createObjectStore("projects");
       database.createObjectStore("titles");
@@ -33,15 +26,13 @@ export async function recent() {
 }
 export async function load(id: string):Promise<Project|undefined> {
   const project = await (await open()).get("projects", id);
-  if (!project) return;
-  // Keep v1 records and original MIDI untouched. Hydrate only the editable copy.
-  const tracks = project.edit.tracks.map(track=>({...track,effects:readEffects(track.effects)}));
-  return {...project,edit:{...project.edit,tracks}};
+  return project===undefined ? undefined : readProject(project,id);
 }
 export async function save(project: Project) {
-  const { id, name, updated, jobId } = project;
+  const record = readProject(project);
+  const { id, name, updated, jobId } = record;
   const tx = (await open()).transaction(["projects", "titles"], "readwrite");
-  await Promise.all([tx.objectStore("projects").put(project, id),
+  await Promise.all([tx.objectStore("projects").put(record, id),
     tx.objectStore("titles").put({id, name, updated, jobId}, id), tx.done]);
 }
 export async function saveAudio(id: string, file: Blob) {

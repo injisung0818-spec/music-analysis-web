@@ -1,3 +1,4 @@
+import { projectFormatVersion } from "./projectFormat";
 import { seedTiming } from "./analysisTiming";
 import type { Correction } from "../chords";
 import type { Generation } from "./songProject";
@@ -61,7 +62,7 @@ export default function MidiEditor({correction,analysis, position, exit, volume,
           try { edit = seedTiming(original,analysis!,correction); }
           catch { if (token===request.current) setError("분석 템포를 적용할 수 없어 원본 MIDI 맵을 사용합니다."); }
         }
-        next = {id, name: fromFile ? source.name : analysis!.original_filename,
+        next = {formatVersion:projectFormatVersion, id, name: fromFile ? source.name : analysis!.original_filename,
           original, edit, updated: 0, jobId: fromFile ? undefined : analysis!.job_id};
       }
       if (token === request.current) {

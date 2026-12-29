@@ -1,3 +1,4 @@
+import { projectFormatVersion } from "./projectFormat";
 import { seedTiming } from "./analysisTiming";
 import { assetUrl } from "../api";
 import type { Analysis } from "../types";
@@ -24,5 +25,5 @@ export async function songProject(raw:Analysis, edit?:Correction): Promise<Proje
     original = backingScore(raw);
     initial = edit ? backingScore(raw,edit) : original;
   }
-  return {id, jobId:raw.job_id, name:raw.original_filename, original, edit:initial, updated:0};
+  return {formatVersion:projectFormatVersion, id, jobId:raw.job_id, name:raw.original_filename, original, edit:initial, updated:0};
 }
