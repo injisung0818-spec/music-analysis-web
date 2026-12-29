@@ -57,8 +57,9 @@ function TrackVelocity({track, disabled, apply}: {track: Track; disabled: boolea
   </div>;
 }
 
-export function Mixer({score, previewId, togglePreview, focus, choose, update, adjustVelocity, readonly, name, map, duration, position, seek}: {
+export function Mixer({score, effectId, showEffects, previewId, togglePreview, focus, choose, update, adjustVelocity, readonly, name, map, duration, position, seek}: {
   score: Score; name: string; focus: string; choose: (id: string) => void; readonly: boolean;
+  effectId:string; showEffects:(id:string)=>void;
   previewId: string; togglePreview: (track: Track) => void;
   adjustVelocity: (track: Track, delta: number) => void;
   update: (track: Track, patch: Partial<Track>) => void;
@@ -91,6 +92,9 @@ export function Mixer({score, previewId, togglePreview, focus, choose, update, a
             <button style={{color}} className="msTrack" aria-pressed={focus === t.id} onClick={() => choose(t.id)}>
               {drum ? <Drum/> : <Piano/>}<b>{t.name}</b></button>
             <small>CH {t.channel + 1}</small>
+            <button aria-label={t.name+" 효과"} title="트랙 효과" aria-expanded={effectId===t.id}
+              aria-pressed={Object.values(t.effects ?? {}).some(f=>f?.enabled)}
+              onClick={()=>showEffects(effectId===t.id ? "" : t.id)}>FX</button>
             <ExportMidi score={score} track={t} name={name}/>
           </div>
           <div>

@@ -1,3 +1,4 @@
+import type { Effects } from "./effects.ts";
 import type { Plugin } from "./plugins.ts";
 import { parseMidi, writeMidi, type MidiEvent } from "midi-file";
 
@@ -8,6 +9,7 @@ export type Note = {
   bends: { fraction: number; value: number }[];
 };
 export type Track = {
+  effects?: Effects;
   accompaniment?: { pattern:"hold" | "bar" | "beat"; velocity:number };
   plugin?: Plugin;
   id: string; name: string; channel: number; notes: Note[]; events: Timed[];
