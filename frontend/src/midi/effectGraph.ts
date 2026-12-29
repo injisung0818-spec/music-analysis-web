@@ -33,7 +33,13 @@ class Stage<T> {
   private dry:GainNode;
   private branch?:Branch<T> & {wet:GainNode};
   private timer?:ReturnType<typeof setTimeout>;
-  constructor(private ctx:BaseAudioContext, private output:AudioNode, private create:()=>Branch<T>) {
+  private ctx:BaseAudioContext;
+  private output:AudioNode;
+  private create:()=>Branch<T>;
+  constructor(ctx:BaseAudioContext, output:AudioNode, create:()=>Branch<T>) {
+    this.ctx = ctx;
+    this.output = output;
+    this.create = create;
     this.input = ctx.createGain();
     this.dry = ctx.createGain();
     this.input.connect(this.dry).connect(output);
@@ -83,7 +89,9 @@ export class TrackStrip {
   private settings?:Effects;
   private level?:number;
 
-  constructor(private ctx:BaseAudioContext, output:AudioNode) {
+  private ctx:BaseAudioContext;
+  constructor(ctx:BaseAudioContext, output:AudioNode) {
+    this.ctx = ctx;
     this.fader = ctx.createGain();
     this.fader.connect(output);
     this.reverb = new Stage(ctx,this.fader,()=>{
@@ -148,7 +156,12 @@ export class TrackStrip {
 
 export class TrackMixer {
   private strips = new Map<string,TrackStrip>();
-  constructor(private ctx:BaseAudioContext, private bus:AudioNode) {}
+  private ctx:BaseAudioContext;
+  private bus:AudioNode;
+  constructor(ctx:BaseAudioContext, bus:AudioNode) {
+    this.ctx = ctx;
+    this.bus = bus;
+  }
 
   sync(tracks:Track[]) {
     const solo = tracks.some(t=>t.solo);
