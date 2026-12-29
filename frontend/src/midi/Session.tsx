@@ -9,7 +9,7 @@ import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type 
 import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
-import { type Project, save } from "./storage";
+import { type Project, save, saveFailure } from "./storage";
 import { capture, insertRecording, type RecordingTiming } from "./recording";
 import { commitEdit, travelEdit, type EditHistory, type RecordingView, type RecordingViews } from "./history";
 import { Player } from "./synth";
@@ -326,7 +326,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       setSaved(edit);
       onSaved();
       report("");
-    } catch { report("저장 실패 · 브라우저의 저장 공간을 확인하고 MIDI를 다운로드하세요."); }
+    } catch (error) { report(saveFailure(error)); }
     finally { setSaving(false); }
   }
   useEffect(() => { if (saved) dirty.current = edit !== saved; }, [saved, edit, dirty]);
