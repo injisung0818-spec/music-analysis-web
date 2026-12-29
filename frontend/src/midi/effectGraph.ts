@@ -177,3 +177,13 @@ export class TrackMixer {
     this.strips.clear();
   }
 }
+
+// Only fader and effect edits can skip rebuilding the scheduler's lanes.
+export function sameTimeline(previous:Track[], next:Track[]) {
+  return previous.length===next.length && next.every((t,i)=>{
+    const old = previous[i];
+    return t.id===old.id && t.notes===old.notes && t.events===old.events &&
+      t.program===old.program && t.channel===old.channel && t.muted===old.muted &&
+      t.solo===old.solo && t.plugin===old.plugin;
+  });
+}

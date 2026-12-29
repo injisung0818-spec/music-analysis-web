@@ -1,3 +1,4 @@
+import { sameTimeline, TrackMixer, TrackStrip } from "./effectGraph";
 import { drumPhrase, type DrumBar } from "./drumSteps";
 import { beatAt } from "./tempo";
 import { PluginRoute, type RouteState, type Ticket } from "./pluginRoute";
@@ -18,6 +19,8 @@ export type Mix = "midi" | "audio" | "both";
 
 type Point = { time: number; value: number };
 type Preview = {
+  trackId:string;
+  strip:TrackStrip;
   loopTrack?: string;
   sources: Set<AudioScheduledSourceNode>;
   finished: () => void;
@@ -34,7 +37,8 @@ function laneFor(track: Track, map: TimeMap): Lane {
   const lane: Lane = {channel:track.channel, id: track.id, notes: track.notes, cursor: 0, preload: 0, drums: track.channel === 9,
     program: [], bends: [], volume: []};
   let rpnMSB = 127, rpnLSB = 127, range = 2;
-  for (const {event, tick} of performanceEvents(track)) {
+  // Audio uses a post-effects fader. Only the MIDI writer bakes it into CC7.
+  for (const {event, tick} of performanceEvents({...track,volume:100})) {
     const time = map.seconds(tick);
     if (event.type === "programChange") lane.program.push({time, value: event.programNumber});
     if (event.type === "controller") {
@@ -93,6 +97,9 @@ export class Player {
   readonly context:AudioContext;
   private owned:boolean;
   private samples:SampleBank;
+  private mixer:TrackMixer;
+  private score?:Score;
+  private compressor:DynamicsCompressorNode;
   private bus:GainNode;
   private master:GainNode;
   private reference:GainNode;
@@ -126,7 +133,8 @@ export class Player {
     this.master = this.context.createGain();
     this.reference = this.context.createGain();
     this.noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
-    const compressor = this.context.createDynamicsCompressor();
+    this.mixer = new TrackMixer(this.context,this.bus);
+    const compressor = this.compressor = this.context.createDynamicsCompressor();
     this.bus.connect(compressor);
     this.reference.connect(compressor);
     compressor.connect(this.master).connect(output ?? this.context.destination);
@@ -161,6 +169,16 @@ export class Player {
   }
 
   configure(score: Score, map: TimeMap) {
+    this.mixer.sync(score.tracks);
+    const previous = this.score;
+    this.score = score;
+    const preview = this.preview;
+    if (preview) {
+      const track = score.tracks.find(t=>t.id===preview.trackId);
+      if (track) preview.strip.update(track.effects,preview.loopTrack ? track.volume/100 : 1);
+      else this.stopPreview();
+    }
+    if (previous && this.map===map && previous.end===score.end && sameTimeline(previous.tracks,score.tracks)) return;
     if (!this.preview?.loopTrack || this.map!==map) this.stopPreview();
     this.map = map;
     this.midiDuration = map.seconds(durationTicks(score));
@@ -210,7 +228,15 @@ export class Player {
       source.disconnect();
     }
     preview.sources.clear();
+    preview.strip.close();
     preview.finished();
+  }
+
+  // Auditions stay independent of the transport and reference mix.
+  private audition(track:Track, finished:()=>void, loop=false):Preview {
+    const strip = new TrackStrip(this.context,this.master);
+    strip.update(track.effects,loop ? track.volume/100 : 1);
+    return {trackId:track.id,loopTrack:loop ? track.id : undefined,strip,sources:new Set(),finished};
   }
 
   loopDrums(id:string, bar:DrumBar, cursor:(tick:number|null)=>void) {
@@ -223,10 +249,10 @@ export class Player {
     if (duration<.05) throw Error("50ms 미만인 마디는 반복할 수 없습니다.");
     this.pause(this.time);
     this.stopPreview();
-    const preview:Preview = {loopTrack:id,sources:new Set(),finished:()=>{
+    const preview = this.audition(this.score!.tracks.find(t=>t.id===id)!,()=>{
       clearInterval(timer);
       cursor(null);
-    }};
+    },true);
     this.preview = preview;
     const stop = ()=>{ if (this.preview===preview) this.stopPreview(); };
     const origin = this.context.currentTime+.04;
@@ -252,7 +278,7 @@ export class Player {
           if (at<from) continue;
           const level = volumeAt(current,time)*note.velocity/127;
           this.sound({drums:true,bends:[],pitch:note.pitch,level,program:programAt(current,time)},
-            time,time,end,origin+at,preview);
+            time,time,end,origin+at,preview.strip.input,preview);
         }
       }
     };
@@ -264,7 +290,7 @@ export class Player {
 
   async previewVoice(track: Track, finished: () => void) {
     this.stopPreview();
-    const preview: Preview = { sources: new Set(), finished };
+    const preview = this.audition(track,finished);
     this.preview = preview;
     const program = track.program ?? initialProgram(track);
     const drums = track.channel === 9;
@@ -283,7 +309,7 @@ export class Player {
       pitches.forEach((pitch, i) => {
         const duration = drums ? .14 : i === pitches.length - 1 ? .44 : .23;
         const voice = { drums, program, pitch, level: .65, bends: [] };
-        this.sound(voice, 0, 0, duration, at + i * (drums ? .2 : .26), preview);
+        this.sound(voice, 0, 0, duration, at + i * (drums ? .2 : .26), preview.strip.input, preview);
       });
     } catch (error) {
       if (this.preview !== preview) return;
@@ -321,7 +347,7 @@ export class Player {
     });
     this.plugins.set(id, {route, first:0, report});
     report(route.state);
-    route.gain.connect(this.bus);
+    route.gain.connect(this.mixer.input(id));
     void route.open(ticket);
   }
 
@@ -386,10 +412,10 @@ export class Player {
     if (!lane || this.context.state !== "running") return () => {};
     const gate = this.context.createGain();
     gate.gain.value = volumeAt(lane, time);
-    gate.connect(this.bus);
+    gate.connect(this.mixer.input(target));
     const voice = { drums: lane.drums, bends: [], program: programAt(lane, time),
       pitch, level: velocity / 127 };
-    const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, undefined, gate);
+    const source = this.sound(voice, 0, 0, Infinity, this.context.currentTime, gate, undefined, gate);
     if (!source) { gate.disconnect(); return () => {}; }
     this.held.set(gate, target);
     return () => {
@@ -418,12 +444,11 @@ export class Player {
     return source;
   }
 
-  private sound(lane: Voice, start: number, from: number, to: number, at: number, preview?: Preview, gate?: GainNode) {
+  private sound(lane: Voice, start: number, from: number, to: number, at: number, destination:GainNode, preview?: Preview, gate?: GainNode) {
     const ctx = this.context;
     const { pitch, level, program } = lane;
     const gain = ctx.createGain();
-    // Audition independently of the song's mute/solo and reference mix.
-    gain.connect(gate ?? (preview ? this.master : this.bus));
+    gain.connect(destination);
     const end = at + Math.max(.008, to - from);
     const sample = this.samples.request(program, lane.drums, pitch);
     const clip = sample?.entry.clip;
@@ -545,7 +570,7 @@ export class Player {
         }
         const level = volumeAt(lane, from) * note.velocity / 127;
         const voice = { drums: lane.drums, bends: lane.bends, pitch: note.pitch, level, program: programAt(lane, start) };
-        this.sound(voice, start, from, end, this.origin + from);
+        this.sound(voice, start, from, end, this.origin + from,this.mixer.input(lane.id));
       }
     }
   };
@@ -619,6 +644,7 @@ export class Player {
     this.recording = false;
     clearTimeout(this.preparing);
     this.preparing = 0;
+    if (this.timer) this.mixer.clearTails();
     clearInterval(this.timer);
     this.timer = 0;
     this.paused = position;
@@ -640,6 +666,11 @@ export class Player {
     for (const {route} of this.plugins.values()) route.close();
     this.plugins.clear();
     this.lanes = [];
+    this.score = undefined;
+    this.mixer.close();
+    this.bus.disconnect();
+    this.reference.disconnect();
+    this.compressor.disconnect();
     this.samples.close();
     this.master.disconnect();
     if (this.owned) void this.context.close();
