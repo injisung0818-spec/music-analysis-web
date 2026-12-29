@@ -26,10 +26,10 @@ export const effectNames = Object.keys(parameters) as Effect[];
 export function readEffects(value?:Partial<Effects>):Effects {
   const result = {} as Effects;
   for (const name of effectNames) {
-    const input = value?.[name];
+    const input:Record<string,unknown>|undefined = value?.[name];
     const values:Record<string,number> = {};
     for (const [key,[,min,max,initial]] of Object.entries(parameters[name])) {
-      const n = input?.[key as keyof typeof input];
+      const n = input?.[key];
       values[key] = typeof n==="number" && Number.isFinite(n) ? Math.max(min,Math.min(max,n)) : initial;
     }
     Object.assign(result,{[name]:{enabled:input?.enabled===true,...values}});

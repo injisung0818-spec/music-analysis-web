@@ -1,3 +1,4 @@
+import { readEffects } from "./effects";
 import { openDB, type DBSchema } from "idb";
 import type { Score } from "./model";
 
@@ -30,8 +31,12 @@ export async function recent() {
   const titles = await (await open()).getAll("titles");
   return titles.sort((a, b) => b.updated - a.updated);
 }
-export async function load(id: string) {
-  return (await open()).get("projects", id);
+export async function load(id: string):Promise<Project|undefined> {
+  const project = await (await open()).get("projects", id);
+  if (!project) return;
+  // Keep v1 records and original MIDI untouched. Hydrate only the editable copy.
+  const tracks = project.edit.tracks.map(track=>({...track,effects:readEffects(track.effects)}));
+  return {...project,edit:{...project.edit,tracks}};
 }
 export async function save(project: Project) {
   const { id, name, updated, jobId } = project;
