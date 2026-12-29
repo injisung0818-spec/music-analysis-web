@@ -1,3 +1,4 @@
+import { EffectPanel } from "./EffectPanel";
 import { DrumSequencer } from "./DrumSequencer";
 import { addDrumTrack } from "./drumSteps";
 import type { Generation } from "./songProject";
@@ -99,6 +100,8 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     else if (ticket) player.current?.enablePlugin(track, ticket, state =>
       setStates(prev => ({...prev, [track.id]:state})));
   }
+  const [effectId,showEffects] = useState("");
+  const effectTrack = score.tracks.find(t=>t.id===effectId);
   const [previewId, setPreviewId] = useState("");
   const selected = useMemo(() => entries(score, ids), [score, ids]);
   const map = useMemo(() => timeMap(score.ppq, score.meta), [score.ppq, score.meta]);
@@ -250,12 +253,15 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   }
   // Continuous range input should be undone as one gesture.
   const sliding = useRef(false);
-  function commit(next: Score, views?: RecordingViews, volumeGesture = false) {
+  function commit(next: Score, views?: RecordingViews, rangeGesture = false) {
     if (original || take.current) return;
-    setHistory(commitEdit(history, next, volumeGesture && sliding.current, views));
-    sliding.current = volumeGesture;
+    setHistory(commitEdit(history, next, rangeGesture && sliding.current, views));
+    sliding.current = rangeGesture;
     dirty.current = next !== (saved ?? project.edit);
     report("");
+  }
+  function updateTrack(track:Track, patch:Partial<Track>, slider=false) {
+    commit({...score,tracks:score.tracks.map(t=>t===track ? {...t,...patch} : t)},undefined,slider);
   }
   function changeTiming(next:Score, seconds:boolean) {
     if (readonly) return;
@@ -414,12 +420,14 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>
+      {effectTrack && <EffectPanel track={effectTrack} readonly={readonly} close={()=>showEffects("")}
+        change={(effects,slider)=>updateTrack(effectTrack,{effects},slider)}/>}
       <EditorSplit arrangement={
         <PluginPlayback.Provider value={{states, toggle:togglePlugin}}>
-        <Mixer previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
+        <Mixer effectId={effectId} showEffects={showEffects} previewId={previewId} togglePreview={togglePreview} score={score} focus={focus} name={project.name} readonly={readonly} map={map} duration={duration} position={position} seek={seek}
           choose={chooseTrack}
           adjustVelocity={(track, delta) => applyVelocity({track:track.id}, "relative", delta)}
-          update={(track, patch) => commit({...score, tracks:score.tracks.map(t => t === track ? {...t,...patch} : t)}, undefined, patch.volume !== undefined)}/>
+          update={(track,patch)=>updateTrack(track,patch,patch.volume!==undefined)}/>
         </PluginPlayback.Provider>
       }>
         <section className="msMain" aria-label={drums ? "드럼 스텝" : staff ? "오선보" : "피아노 롤"}>
