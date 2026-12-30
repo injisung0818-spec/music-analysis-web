@@ -10,6 +10,7 @@ import { ClipboardPaste, Copy, Magnet, MoveHorizontal, MousePointer2, Pencil, Re
 import { clamp, durationTicks, pitchName, snap, timeMap, type Score, type Track } from "./model";
 import { editVelocity, type VelocityMode, type VelocityScope, entries, replaceNotes, type Change, type Entry } from "./editing";
 import { type Project, save, saveFailure } from "./storage";
+import { handleSaveShortcut } from "./saveShortcut";
 import { capture, insertRecording, type RecordingTiming } from "./recording";
 import { commitEdit, travelEdit, type EditHistory, type RecordingView, type RecordingViews } from "./history";
 import { Player } from "./synth";
@@ -74,6 +75,8 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     remaining: () => number; wasDirty: boolean; gridStep: number; before: RecordingView;
   }>();
   const readonly = original || recording;
+  const saveDisabled = readonly || saving || loadingAudio;
+  const saveInFlight = useRef(false);
   const score = original ? project.original : edit;
   const [focus, setFocus] = useState(generation?.trackId ?? "");
   const [target, setTarget] = useState(generation?.trackId ?? score.tracks[0]?.id ?? "");
@@ -323,7 +326,9 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       note: {...x.note, id:newId(), start:x.note.start + offset}})));
   }
   async function store() {
-    if (saving || loadingAudio || readonly) return;
+    // A second event can arrive before React renders the disabled button.
+    if (saveDisabled || saveInFlight.current) return;
+    saveInFlight.current = true;
     setSaving(true);
     try {
       await save({...project, edit, updated:Date.now()}, pendingAudio);
@@ -332,7 +337,10 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       onSaved();
       report("");
     } catch (error) { report(saveFailure(error)); }
-    finally { setSaving(false); }
+    finally {
+      saveInFlight.current = false;
+      setSaving(false);
+    }
   }
   useEffect(() => {
     dirty.current = recording || !!pendingAudio || edit !== (saved ?? project.edit);
@@ -340,6 +348,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (handleSaveShortcut(e, saveDisabled, store)) return;
       if (e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.code;
@@ -349,13 +358,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       const rangeHistory = control.matches("input[type=range]") && historyKey;
       if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
-      if (drums && k!=="Space" && !(mod && ["KeyS","KeyZ","KeyY"].includes(k))) return;
-      if (staff && k !== "Space" && !(mod && k === "KeyS") && !(effectTrack && historyKey)) return;
+      if (drums && k !== "Space" && !historyKey) return;
+      if (staff && k !== "Space" && !(effectTrack && historyKey)) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
       else if (mod && k === "KeyZ") travel(!e.shiftKey);
       else if (mod && k === "KeyY") travel(false);
-      else if (mod && k === "KeyS") void store();
       else if (mod && k === "KeyC") copy(selected);
       else if (mod && k === "KeyV") paste();
       else if (mod && k === "KeyA") select(new Set(score.tracks.filter(t => !focus || focus === t.id)
@@ -423,7 +431,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
         <button disabled={recording} aria-pressed={!original} onClick={() => version(false)}>내 편집본</button>
       </div>
       <span className="msStatus">{recording ? "편집 잠금" : original ? "읽기 전용" : saving ? "저장 중…" : pendingAudio ? "음원 임시 연결" : saved === edit ? "저장됨" : "저장 안 됨"}</span>
-      <button disabled={readonly || saving || loadingAudio} onClick={store}><Save/>저장</button>
+      <button disabled={saveDisabled} onClick={store}><Save/>저장</button>
       {!recording && <ExportMidi score={score} name={project.name}/>}
     </header>
     <Transport saved={!!saved} stageAudio={setPendingAudio} loading={loadingAudio} setLoading={setLoadingAudio}
