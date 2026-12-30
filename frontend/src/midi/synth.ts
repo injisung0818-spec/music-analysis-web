@@ -160,8 +160,8 @@ export class Player {
     this.bus.gain.setTargetAtTime(mix === "audio" ? 0 : mix === "both" ? .75 : 1, now, .008);
   }
 
-  async setReference(blob: Blob) {
-    const buffer = await this.context.decodeAudioData(await blob.arrayBuffer());
+  setReference(buffer: AudioBuffer) {
+    if (this.original===buffer) return buffer.duration;
     this.original = buffer;
     this.until = Math.max(this.midiDuration, buffer.duration);
     if (this.playing) this.start(this.time);

@@ -416,7 +416,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     </header>
     <Transport score={score} readonly={readonly || saving} applyTiming={changeTiming} volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
       recording={{active: recording, remaining, grid, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
-      stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} report={report} onReference={setAudioDuration}/>
+      stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} original={original} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}
       onPointerCancel={() => { sliding.current = false; }} onBlur={() => { sliding.current = false; }}
       onKeyUp={() => { sliding.current = false; }}>

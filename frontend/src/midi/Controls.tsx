@@ -7,16 +7,16 @@ export function Modes({midi, toggle}: {midi: boolean; toggle: () => void}) {
   </nav>;
 }
 
-export function FileInput({accept, label, children, read}: {
-  accept: string; label: string; children: ReactNode; read: (file: File) => void;
+export function FileInput({accept, label, children, read, disabled}: {
+  disabled?: boolean; accept: string; label: string; children: ReactNode; read: (file: File) => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
   return <>
-    <input hidden type="file" ref={file} accept={accept} onChange={e => {
+    <input hidden disabled={disabled} type="file" ref={file} accept={accept} onChange={e => {
       const f = e.target.files?.[0];
       if (f) read(f);
       e.target.value = "";
     }}/>
-    <button title={label} aria-label={label} onClick={() => file.current?.click()}>{children}</button>
+    <button disabled={disabled} title={label} aria-label={label} onClick={() => file.current?.click()}>{children}</button>
   </>;
 }
