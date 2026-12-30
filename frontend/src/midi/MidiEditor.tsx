@@ -28,7 +28,7 @@ export default function MidiEditor({correction,analysis, position, exit, volume,
   const initial = useRef(generation);
   const request = useRef(0);
   const songId = analysis ? jobKey(analysis.job_id) : "";
-  const canLeave = () => !dirty.current || confirm("저장하지 않은 MIDI 변경 사항을 버릴까요?");
+  const canLeave = () => !dirty.current || confirm("저장하지 않은 MIDI 변경 사항과 임시 비교 음원을 버릴까요?");
   const leave = (time?: number) => {
     if (canLeave()) exit(project?.id === songId ? time : undefined);
   };

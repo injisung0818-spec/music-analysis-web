@@ -62,6 +62,9 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   });
   const { edit, past, future } = history;
   const [saved, setSaved] = useState<Score | undefined>(project.updated ? project.edit : undefined);
+  // Session is keyed by project ID. A discarded session drops its staged file.
+  const [pendingAudio, setPendingAudio] = useState<File>();
+  const [loadingAudio, setLoadingAudio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [original, setOriginal] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -258,7 +261,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     if (original || take.current) return;
     setHistory(commitEdit(history, next, rangeGesture && sliding.current, views));
     sliding.current = rangeGesture;
-    dirty.current = next !== (saved ?? project.edit);
+    dirty.current = !!pendingAudio || next !== (saved ?? project.edit);
     report("");
   }
   function updateTrack(track:Track, patch:Partial<Track>, slider=false) {
@@ -287,7 +290,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
     if (!result) return;
     sliding.current = false;
     setHistory(result.history);
-    dirty.current = result.history.edit !== (saved ?? project.edit);
+    dirty.current = !!pendingAudio || result.history.edit !== (saved ?? project.edit);
     const view = result.view;
     select(view?.ids ?? new Set());
     if (view) {
@@ -320,17 +323,20 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       note: {...x.note, id:newId(), start:x.note.start + offset}})));
   }
   async function store() {
-    if (saving || readonly) return;
+    if (saving || loadingAudio || readonly) return;
     setSaving(true);
     try {
-      await save({...project, edit, updated:Date.now()});
+      await save({...project, edit, updated:Date.now()}, pendingAudio);
+      setPendingAudio(undefined);
       setSaved(edit);
       onSaved();
       report("");
     } catch (error) { report(saveFailure(error)); }
     finally { setSaving(false); }
   }
-  useEffect(() => { if (saved) dirty.current = edit !== saved; }, [saved, edit, dirty]);
+  useEffect(() => {
+    dirty.current = recording || !!pendingAudio || edit !== (saved ?? project.edit);
+  }, [recording, pendingAudio, edit, saved, project.edit, dirty]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -416,11 +422,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
         <button disabled={recording} aria-pressed={original} onClick={() => version(true)}>{project.jobId ? "자동 분석" : "가져온 원본"}</button>
         <button disabled={recording} aria-pressed={!original} onClick={() => version(false)}>내 편집본</button>
       </div>
-      <span className="msStatus">{recording ? "편집 잠금" : original ? "읽기 전용" : saved === edit ? "저장됨" : edit === project.edit && !saved ? "브라우저 저장" : "저장 안 됨"}</span>
-      <button disabled={readonly || saving} onClick={store}><Save/>저장</button>
+      <span className="msStatus">{recording ? "편집 잠금" : original ? "읽기 전용" : saving ? "저장 중…" : pendingAudio ? "음원 임시 연결" : saved === edit ? "저장됨" : "저장 안 됨"}</span>
+      <button disabled={readonly || saving || loadingAudio} onClick={store}><Save/>저장</button>
       {!recording && <ExportMidi score={score} name={project.name}/>}
     </header>
-    <Transport score={score} readonly={readonly || saving} applyTiming={changeTiming} volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
+    <Transport saved={!!saved} stageAudio={setPendingAudio} loading={loadingAudio} setLoading={setLoadingAudio}
+      score={score} readonly={readonly || saving} applyTiming={changeTiming} volume={volume} player={player} position={position} duration={duration} project={project} toggle={toggle} seek={seek}
       recording={{active: recording, remaining, grid, enabled: !!input && !!liveTrack && !original && !saving, toggle: toggleRecording}}
       stop={() => {if (take.current) return stopRecording(); player.current!.pause(0); setPlaying(false); setPosition(0);}} map={map} original={original} onReference={setAudioDuration}/>
     <div className="msWork" onPointerUpCapture={() => { sliding.current = false; }}

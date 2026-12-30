@@ -39,10 +39,10 @@ export async function load(id: string):Promise<Project|undefined> {
   catch { throw Error("브라우저 저장소에서 프로젝트를 읽지 못했습니다. 사이트 저장 권한을 확인하고 다시 열어 주세요."); }
   return project===undefined ? undefined : readProject(project,id);
 }
-export async function save(project: Project) {
+export async function save(project: Project, pendingAudio?: Blob) {
   const record = readProject(project);
   const { id, name, updated, jobId } = record;
-  const tx = (await open()).transaction(["projects", "titles"], "readwrite");
+  const tx = (await open()).transaction(["projects", "titles", "audio"], "readwrite");
   try {
     const projects = tx.objectStore("projects");
     // A different tab may have upgraded this record since we opened it.
@@ -50,6 +50,8 @@ export async function save(project: Project) {
     if (existing!==undefined) readProject(existing,id);
     await projects.put(record,id);
     await tx.objectStore("titles").put({id,name,updated,jobId},id);
+    // An ordinary score save must leave any existing reference or upload intact.
+    if (pendingAudio) await tx.objectStore("audio").put(pendingAudio,id);
     await tx.done;
   } catch (error) {
     // A synchronous put failure does not automatically abort earlier writes.

@@ -25,7 +25,7 @@ export async function restoreReference(id:string, decode:Decode):Promise<Referen
   }
 }
 
-export async function reconnectReference(id:string, file:File, decode:Decode, current:()=>boolean) {
+export async function reconnectReference(savedId:string|undefined, file:File, decode:Decode, current:()=>boolean) {
   if (!/\.(wav|mp3)$/i.test(file.name) && !file.type.startsWith("audio/"))
     throw Error("오디오 파일을 선택하세요. WAV 또는 MP3를 권장합니다.");
   let buffer:AudioBuffer;
@@ -42,8 +42,9 @@ export async function reconnectReference(id:string, file:File, decode:Decode, cu
     throw Error("음원 형식이나 내용을 읽을 수 없습니다. 재생 가능한 WAV 또는 MP3를 선택하세요.");
   }
   if (!current()) return;
-  // The playing buffer is replaced only after IndexedDB commits the Blob.
-  try { await saveAudio(id,file); }
+  // A newly imported file has an ID but no persistent project to own this Blob.
+  if (savedId===undefined) return buffer;
+  try { await saveAudio(savedId,file); }
   catch { throw Error("음원 저장 실패 · 기존 연결을 유지합니다. 브라우저 저장 공간과 권한을 확인하세요."); }
   if (current()) return buffer;
 }

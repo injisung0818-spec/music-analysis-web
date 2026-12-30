@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readProject } from "../src/midi/projectFormat.ts";
-import { save, load, saveAudio, loadAudio } from "../src/midi/storage.ts";
+import { save, load, saveAudio, loadAudio, recent, removeProject, jobKey } from "../src/midi/storage.ts";
 import { reconnectReference, restoreReference } from "../src/midi/reference.ts";
 import { offline, receive, pluginMatch, shouldReleasePlugin } from "../src/midi/plugins.ts";
 
@@ -99,4 +99,73 @@ test("reinstall restores the saved CID even after rename without rewriting the p
   const renamed = {...plugin,name:"New Keys"};
   assert.deepEqual(pluginMatch(saved,scan([renamed])),{status:"renamed",item:renamed});
   assert.deepEqual(await load(song.id),song);
+});
+
+async function checkStored(id,expected) {
+  assert.equal(!!await load(id),expected);
+  assert.equal((await recent()).some(item=>item.id===id),expected);
+  assert.equal(!!await loadAudio(id),expected);
+}
+
+test("repeated unsaved imports decode for immediate playback without writing audio",async t=>{
+  const put = t.mock.method(IDBObjectStore.prototype,"put");
+  for (const id of ["file:1","file:2"]) {
+    const song = {...project(id),updated:0};
+    assert.equal(await reconnectReference(undefined,file,decode,current),buffer);
+    assert.equal(await reconnectReference(undefined,file,decode,()=>false),undefined);
+    await checkStored(song.id,false);
+  }
+  assert.equal(put.mock.callCount(),0);
+});
+
+test("first save publishes the staged reference, reopening and deleting cover all stores",async()=>{
+  const song = project("file:3");
+  await reconnectReference(undefined,file,decode,current);
+  await save(song,file);
+  await checkStored(song.id,true);
+  assert.deepEqual(await load(song.id),song);
+  assert.deepEqual(await restoreReference(song.id,decode),{status:"stored",buffer});
+  await removeProject(song.id);
+  await checkStored(song.id,false);
+});
+
+test("quota failure on the audio write rolls back project and title and allows retry",async t=>{
+  const song = project("file:4");
+  const put = IDBObjectStore.prototype.put;
+  const failure = t.mock.method(IDBObjectStore.prototype,"put",function(...args){
+    if (this.name==="audio") throw new DOMException("full","QuotaExceededError");
+    return put.apply(this,args);
+  });
+  await assert.rejects(save(song,file),{name:"QuotaExceededError"});
+  await checkStored(song.id,false);
+  failure.mock.restore();
+  await save(song,file);
+  await checkStored(song.id,true);
+});
+
+test("an abort after all writes preserves the prior score, listing and audio",async t=>{
+  const song = project("file:5");
+  await save(song,file);
+  const previous = await recent();
+  const put = IDBObjectStore.prototype.put;
+  t.mock.method(IDBObjectStore.prototype,"put",function(...args){
+    const req = put.apply(this,args);
+    if (this.name==="audio") req.addEventListener("success",()=>this.transaction.abort());
+    return req;
+  });
+  const changed = {...song,name:"Changed",updated:999,edit:song.original};
+  await assert.rejects(save(changed,new Blob(["replacement"])));
+  assert.deepEqual(await load(song.id),song);
+  assert.deepEqual(await recent(),previous);
+  assert.equal(await (await loadAudio(song.id)).text(),await file.text());
+});
+
+test("discarding a staged replacement and saving MIDI alone leave analysis uploads intact",async()=>{
+  const song = {...project(jobKey("analysis")),jobId:"analysis"};
+  await saveAudio(song.id,new Blob(["upload"]));
+  await reconnectReference(undefined,file,decode,current);
+  assert.equal(await (await loadAudio(song.id)).text(),"upload");
+  await save(song);
+  await save({...song,updated:200});
+  assert.equal(await (await loadAudio(song.id)).text(),"upload");
 });
