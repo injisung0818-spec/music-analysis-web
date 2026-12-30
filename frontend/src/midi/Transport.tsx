@@ -18,6 +18,8 @@ type Props = {
   volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
   toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
+  saved:boolean; stageAudio:(file:File)=>void;
+  loading:boolean; setLoading:(loading:boolean)=>void;
   original:boolean; onReference: (seconds: number) => void;
 };
 export function Transport(p: Props) {
@@ -25,7 +27,7 @@ export function Transport(p: Props) {
   const [timing, setTiming] = useState<RecordingTiming>("original");
   const [bars, setBars] = useState(1);
   const [mix, setMix] = useState<Mix>("midi");
-  const [loading, setLoading] = useState(false);
+  const {loading, setLoading} = p;
   const [reference,setReference] = useState<Reference>();
   const [problem,setProblem] = useState("");
   const source = reference?.status==="linked" ? "연결 음원" :
@@ -56,7 +58,7 @@ export function Transport(p: Props) {
     try {
       let next = reference;
       if (file) {
-        const buffer = await reconnectReference(project.id,file,decode,current);
+        const buffer = await reconnectReference(p.saved ? project.id : undefined,file,decode,current);
         if (!buffer) return;
         next = {status:"linked",buffer};
       } else if (mode!=="midi" && !reference.buffer && project.jobId) {
@@ -68,6 +70,7 @@ export function Transport(p: Props) {
       if (mode!=="midi") {
         if (!next.buffer) throw Error();
         p.onReference(player.setReference(next.buffer));
+        if (file && !p.saved) p.stageAudio(file);
         setReference(next);
       }
       player.setMix(mode);
@@ -126,13 +129,15 @@ export function Transport(p: Props) {
         reference.status==="missing" ? "저장된 비교 음원 없음 · MIDI 편집은 계속할 수 있습니다." :
         reference.status==="unreadable" ? "저장된 비교 음원을 읽을 수 없습니다. 파일을 다시 연결하세요." :
         reference.status==="stem" ? "비교 음원 대신 스템 믹스를 사용합니다." :
-        reference.status==="linked" ? "비교 음원을 저장하고 연결했습니다." : "저장된 비교 음원 사용 가능")}
+        reference.status==="linked" ? (p.saved ? "비교 음원을 저장하고 연결했습니다." :
+          "임시 비교 음원 · 프로젝트를 저장하면 함께 보관됩니다. 저장하지 않고 나가면 연결이 해제됩니다.") :
+        "저장된 비교 음원 사용 가능")}
     </span>
     {missing && project.jobId && <span>스템 믹스로도 비교할 수 있습니다.</span>}
     {p.original ? <span>읽기 전용 · 내 편집본에서 음원을 연결하세요.</span> :
-      <FileInput disabled={!reference || loading || p.readonly} label="비교 음원 연결 · 브라우저에 저장"
+      <FileInput disabled={!reference || loading || p.readonly} label={p.saved ? "비교 음원 연결 · 브라우저에 저장" : "비교 음원 임시 연결 · 프로젝트 저장 시 보관"}
         accept="audio/*,.wav,.mp3" read={file=>change("both",file)}>
-        <Paperclip/>{missing && project.updated ? "음원 재연결" : "음원 연결"}
+        <Paperclip/>{missing && p.saved ? "음원 재연결" : "음원 연결"}
       </FileInput>}
   </div></>;
 }
