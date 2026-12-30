@@ -182,3 +182,12 @@
 .msTempo .tempoRow {display:flex;align-items:center;gap:6px}
 .msTempo .tempoRow input {flex:1;min-width:0;width:80px;cursor:text}
 .msTempo .tempoRow input:first-child {flex:1.5}
+
+.msReference {display:flex;align-items:center;gap:10px;padding:4px 16px;background:#20252c;color:var(--sub);font-size:12px;border-bottom:1px solid var(--edge)}
+.msReference [role=alert] {color:#ffd3b5}
+.msReference > :last-child {margin-left:auto}
+.midiStudio .msReference button {height:26px;font-size:12px}
+.msTrackControls .msPluginHelp {display:grid;gap:3px;padding:4px 6px;background:#171c23;border-radius:5px}
+.msTrackControls .msPluginHelp span {font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.msPluginHelp span:first-child {color:var(--aqua)}
+.msPluginHelp button {justify-self:start}

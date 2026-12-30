@@ -9,7 +9,8 @@ import { clockText, type TimeMap } from "./model";
 import type { RecordingTiming } from "./recording";
 import { FileInput } from "./Controls";
 import { type Mix, type Player } from "./synth";
-import { loadAudio, saveAudio, type Project } from "./storage";
+import type { Project } from "./storage";
+import { decodeReference, reconnectReference, restoreReference, type Reference } from "./reference";
 
 type Props = {
   score:Score; readonly:boolean; applyTiming:(score:Score,seconds:boolean)=>void;
@@ -17,7 +18,7 @@ type Props = {
   volume: MasterVolumeProps;
   player: MutableRefObject<Player | undefined>; project: Project; duration: number; position: number;
   toggle: () => void; stop: () => void; seek: (time: number) => void; map: TimeMap;
-  report: (text: string) => void; onReference: (seconds: number) => void;
+  original:boolean; onReference: (seconds: number) => void;
 };
 export function Transport(p: Props) {
   const {project, map, position, recording} = p;
@@ -25,51 +26,59 @@ export function Transport(p: Props) {
   const [bars, setBars] = useState(1);
   const [mix, setMix] = useState<Mix>("midi");
   const [loading, setLoading] = useState(false);
-  const [source, setSource] = useState<"원음" | "스템 믹스" | "연결 음원">();
-  const [checked,setChecked] = useState(false);
+  const [reference,setReference] = useState<Reference>();
+  const [problem,setProblem] = useState("");
+  const source = reference?.status==="linked" ? "연결 음원" :
+    reference?.status==="stored" ? "원음" : project.jobId ? "스템 믹스" : undefined;
+  const missing = reference && !reference.buffer;
   const [editing,setEditing] = useState(false);
   const [click,setClick] = useState(false);
-  const [ready, setReady] = useState(false);
+
   const tick = map.ticks(position);
   const meter = map.meter(tick);
   const {bar,beat} = beatAt(map,tick);
-  useEffect(() => {
+  useEffect(()=>{
     let active = true;
-    loadAudio(project.id).catch(() => undefined).then(audio => {
-      if (active) setChecked(true);
-      if (active) setSource(audio ? "원음" : project.jobId ? "스템 믹스" : undefined);
-    });
-    return () => { active = false; };
-  }, [project]);
-  async function change(mode: Mix, file?: File) {
-    if (recording?.active || loading || !p.player.current) return;
+    void restoreReference(project.id,data=>{
+      if (!active || !p.player.current) throw Error();
+      return p.player.current.context.decodeAudioData(data);
+    }).then(result=>{if (active) setReference(result);});
+    return ()=>{active=false;};
+  },[project.id,p.player]);
+
+  async function change(mode:Mix, file?:File) {
     const player = p.player.current;
+    if (!player || !reference || recording?.active || loading || (file && p.readonly)) return;
+    const current = ()=>p.player.current===player;
+    const decode = (data:ArrayBuffer)=>player.context.decodeAudioData(data);
     setLoading(true);
+    setProblem("");
     try {
-      if (mode !== "midi" && (!ready || file)) {
-        let blob = file ?? await loadAudio(project.id).catch(() => undefined);
-        if (!blob && project.jobId) {
-          const res = await fetch(exportMixUrl(project.jobId, "mp3"));
-          if (!res.ok) throw Error();
-          blob = await res.blob();
-          setSource("스템 믹스");
-        }
-        if (!blob) throw Error();
-        const duration = await player.setReference(blob);
-        p.onReference(duration);
-        setReady(true);
-        if (file) {
-          setSource("연결 음원");
-          await saveAudio(project.id, file).catch(() => p.report("음원을 이 브라우저에 저장하지 못했습니다."));
-        }
+      let next = reference;
+      if (file) {
+        const buffer = await reconnectReference(project.id,file,decode,current);
+        if (!buffer) return;
+        next = {status:"linked",buffer};
+      } else if (mode!=="midi" && !reference.buffer && project.jobId) {
+        const res = await fetch(exportMixUrl(project.jobId,"mp3"));
+        if (!res.ok || !current()) throw Error();
+        next = {status:"stem",buffer:await decodeReference(await res.blob(),decode)};
+      }
+      if (!current()) return;
+      if (mode!=="midi") {
+        if (!next.buffer) throw Error();
+        p.onReference(player.setReference(next.buffer));
+        setReference(next);
       }
       player.setMix(mode);
       setMix(mode);
-    } catch { p.report("비교 음원을 열 수 없습니다. WAV 또는 MP3를 연결하세요."); }
-    finally { setLoading(false); }
+    } catch (error) {
+      if (current()) setProblem(file && error instanceof Error ? error.message :
+        "스템 믹스를 열 수 없습니다. 비교할 로컬 음원을 연결하세요.");
+    } finally { if (current()) setLoading(false); }
   }
   const playing = p.player.current?.playing;
-  return <section className="msBar msTransport">
+  return <><section className="msBar msTransport">
     <button className="primary" aria-label={playing ? "일시정지" : "재생"} onClick={p.toggle}>{playing ? <Pause/> : <Play/>}</button>
     <button aria-label="정지" title="정지" onClick={p.stop}><Square/></button>
     {recording && <>
@@ -96,7 +105,7 @@ export function Transport(p: Props) {
     <input type="range" min={0} max={p.duration} step=".001" value={position} disabled={recording?.active} aria-label="재생 위치" onChange={e => p.seek(Number(e.target.value))}/>
     <span>{clockText(p.duration)}</span>
     <MasterVolume {...p.volume}/>
-    <button disabled={p.readonly || loading || !checked} onClick={()=>setEditing(true)}>템포·박자</button>
+    <button disabled={p.readonly || loading || !reference} onClick={()=>setEditing(true)}>템포·박자</button>
     {editing && <TempoEditor score={p.score} seconds={!!source} position={position}
       apply={next=>p.applyTiming(next,!!source)} close={()=>setEditing(false)}/>}
     <button aria-pressed={click} onClick={()=>{
@@ -107,11 +116,23 @@ export function Transport(p: Props) {
     <b>{Number((6e7 / map.tempo(tick).us).toFixed(1))} BPM</b>
     <b>{meter.beats}/{meter.denominator}</b>
     <div className="msGroup">
-      {(["midi","audio","both"] as const).map(m => <button key={m} disabled={recording?.active || loading || (m !== "midi" && !source)}
+      {(["midi","audio","both"] as const).map(m => <button key={m} disabled={recording?.active || loading || !reference || (m !== "midi" && !source)}
         aria-pressed={m === mix} onClick={() => change(m)}>{m === "midi" ? "MIDI" : m === "audio" ? source ?? "원음" : "함께"}</button>)}
     </div>
-    {!recording?.active && <FileInput label="비교 음원 연결 · 브라우저에 저장" accept="audio/*,.wav,.mp3" read={file => change("both",file)}>
-      <Paperclip/>{loading ? "준비 중" : "음원 연결"}
-    </FileInput>}
-  </section>;
+  </section>
+  <div className="msReference">
+    <span role={problem ? "alert" : "status"}>
+      {problem || (loading ? "음원 확인 중…" : !reference ? "저장된 비교 음원 확인 중…" :
+        reference.status==="missing" ? "저장된 비교 음원 없음 · MIDI 편집은 계속할 수 있습니다." :
+        reference.status==="unreadable" ? "저장된 비교 음원을 읽을 수 없습니다. 파일을 다시 연결하세요." :
+        reference.status==="stem" ? "비교 음원 대신 스템 믹스를 사용합니다." :
+        reference.status==="linked" ? "비교 음원을 저장하고 연결했습니다." : "저장된 비교 음원 사용 가능")}
+    </span>
+    {missing && project.jobId && <span>스템 믹스로도 비교할 수 있습니다.</span>}
+    {p.original ? <span>읽기 전용 · 내 편집본에서 음원을 연결하세요.</span> :
+      <FileInput disabled={!reference || loading || p.readonly} label="비교 음원 연결 · 브라우저에 저장"
+        accept="audio/*,.wav,.mp3" read={file=>change("both",file)}>
+        <Paperclip/>{missing && project.updated ? "음원 재연결" : "음원 연결"}
+      </FileInput>}
+  </div></>;
 }

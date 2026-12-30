@@ -1,3 +1,4 @@
+import { shouldReleasePlugin, type Catalog } from "./plugins";
 import { sameTimeline, TrackMixer, TrackStrip } from "./effectGraph";
 import { drumPhrase, type DrumBar } from "./drumSteps";
 import { beatAt } from "./tempo";
@@ -160,8 +161,8 @@ export class Player {
     this.bus.gain.setTargetAtTime(mix === "audio" ? 0 : mix === "both" ? .75 : 1, now, .008);
   }
 
-  async setReference(blob: Blob) {
-    const buffer = await this.context.decodeAudioData(await blob.arrayBuffer());
+  setReference(buffer: AudioBuffer) {
+    if (this.original===buffer) return buffer.duration;
     this.original = buffer;
     this.until = Math.max(this.midiDuration, buffer.duration);
     if (this.playing) this.start(this.time);
@@ -364,8 +365,10 @@ export class Player {
     }
   }
 
-  disconnectPlugins() {
-    for (const id of this.plugins.keys()) this.disablePlugin(id, true);
+  reconcilePlugins(catalog:Catalog) {
+    for (const [id,{route}] of this.plugins) {
+      if (shouldReleasePlugin(route.state.cid,catalog)) this.disablePlugin(id);
+    }
   }
 
   private get lead() {
