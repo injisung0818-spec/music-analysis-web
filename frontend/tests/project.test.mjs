@@ -5,6 +5,7 @@ import { openDB } from "idb";
 import { readProject, ProjectFormatError, projectFormatVersion } from "../src/midi/projectFormat.ts";
 import { load, recent, save, saveFailure, loadAudio, saveAudio } from "../src/midi/storage.ts";
 import { readEffects } from "../src/midi/effects.ts";
+import { handleSaveShortcut } from "../src/midi/saveShortcut.ts";
 import { applyTiming, readTiming } from "../src/midi/tempo.ts";
 import { decodeMidi, encodeMidi, timeMap } from "../src/midi/model.ts";
 
@@ -156,4 +157,78 @@ test("an asynchronous transaction abort cannot publish either store",async t=>{
   assert.deepEqual(await load(saved.id),saved);
   assert.deepEqual(await db.get("titles",saved.id),title);
   db.close();
+});
+
+function sliderKey(overrides={}) {
+  return {
+    code:"KeyS",ctrlKey:true,metaKey:false,defaultPrevented:false,
+    target:{tagName:"INPUT",type:"range",closest:()=>null},
+    preventDefault(){this.defaultPrevented=true;},
+    ...overrides
+  };
+}
+
+test("Ctrl+S and Cmd+S from a mixer range prevent browser save and persist current FX and volume",async()=>{
+  const project=readProject(legacy("mixer-shortcut"));
+  const track=project.edit.tracks[0];
+  track.effects=readEffects();
+  track.effects.eq.enabled=true;
+  for (const ctrlKey of [true,false]) {
+    track.effects.eq.low=ctrlKey ? 9 : 10;
+    track.volume=ctrlKey ? 99 : 98;
+    const event=sliderKey({ctrlKey,metaKey:!ctrlKey});
+    const writes=[];
+    assert.ok(handleSaveShortcut(event,false,()=>writes.push(save(project))));
+    assert.equal(event.defaultPrevented,true);
+    assert.equal(writes.length,1);
+    await writes[0];
+    const restored=(await load(project.id)).edit.tracks[0];
+    assert.deepEqual(restored.effects,track.effects);
+    assert.equal(restored.volume,track.volume);
+  }
+});
+
+test("locked save and held shortcuts suppress browser save without writing",()=>{
+  for (const [disabled,repeat] of [[true,false],[false,true]]) {
+    const event=sliderKey({repeat});
+    assert.ok(handleSaveShortcut(event,disabled,()=>assert.fail("unexpected save")));
+    assert.equal(event.defaultPrevented,true);
+  }
+});
+
+test("save handler leaves text, numbers, tempo dialog, composition and history keys alone",()=>{
+  for (const overrides of [
+    ...["text","number","password"].map(type=>({target:{...sliderKey().target,type}})),
+    {target:{tagName:"BUTTON",closest:()=>({className:"msTempo"})}},
+    {isComposing:true},{ctrlKey:false},{code:"KeyZ"},{code:"KeyY"},{code:"ArrowRight"}
+  ]) {
+    const event=sliderKey(overrides);
+    assert.equal(handleSaveShortcut(event,false,()=>assert.fail("unexpected save")),false);
+    assert.equal(event.defaultPrevented,false);
+  }
+});
+
+test("failed mixer shortcut keeps the last saved settings and can retry the current edit",async t=>{
+  const project=readProject(legacy("shortcut-quota"));
+  await save(project);
+  const edited=structuredClone(project);
+  edited.edit.tracks[0].effects.eq.low=10;
+  const put=IDBObjectStore.prototype.put;
+  const fail=t.mock.method(IDBObjectStore.prototype,"put",function(...args){
+    if (this.name==="titles") throw new DOMException("full","QuotaExceededError");
+    return put.apply(this,args);
+  });
+  const shortcut=()=>{
+    let write;
+    const event=sliderKey();
+    handleSaveShortcut(event,false,()=>{ write=save(edited); });
+    assert.equal(event.defaultPrevented,true);
+    return write;
+  };
+  await assert.rejects(shortcut(),{name:"QuotaExceededError"});
+  assert.deepEqual(await load(project.id),project);
+  assert.equal(edited.edit.tracks[0].effects.eq.low,10);
+  fail.mock.restore();
+  await shortcut();
+  assert.deepEqual(await load(project.id),edited);
 });
