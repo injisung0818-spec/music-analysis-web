@@ -291,7 +291,7 @@ async def run_server():
         await stem_worker.close()
 
 
-app = FastAPI(title="Local Music Analysis MVP", lifespan=lifespan)
+app = FastAPI(title="Local Music Analysis", version="1.0.0", lifespan=lifespan)
 
 cors_origins = configured_cors_origins()
 if cors_origins:
