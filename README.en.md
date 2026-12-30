@@ -2,7 +2,7 @@
 
 [한국어](README.md) | **English** | [Terms of Use](TERMS.md#english)
 
-[Run locally](#run-locally) · [Architecture](#architecture) · [Benchmarks](#performance-validation)
+[1.0.0 release notes](docs/releases/1.0.0.en.md) · [Run locally](#run-locally) · [Architecture](#architecture) · [Benchmarks](#performance-validation)
 
 ## Overview
 
