@@ -151,7 +151,7 @@ In MIDI mode, choose **내 편집본** (My edit) and click **FX** beside a track
 | Reverb | Mixes in a 1.6-second stereo room response generated in the browser. The default wet mix is 20% with a 6 kHz high cut. |
 
 - Piano roll playback, live MIDI and virtual instrument output share the track chain, followed by the track fader, mute and solo. Reference audio bypasses track effects and joins MIDI at the existing shared compressor and master volume. Drum loops and instrument previews also use the track’s effect settings.
-- Click **저장** (Save) to keep settings with the edited MIDI project in this browser. Older projects open with all effects bypassed. Undo and redo are supported. MIDI downloads exclude effects and rendered audio. Track volume still maps to CC7.
+- Click **저장** (Save) to keep settings with the edited MIDI project in this browser. Older projects open with all effects bypassed. Each slider drag counts as one edit. In staff view, open the **FX** panel to access project undo and redo. MIDI downloads exclude effects and rendered audio. Track volume still maps to CC7.
 - Web Audio processes effects locally. Reverb on many tracks can increase processing load. Bypass unused effects to release resources.
 
 **Drum steps**
