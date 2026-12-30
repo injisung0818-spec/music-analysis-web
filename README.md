@@ -1,4 +1,4 @@
-# Local Music Analysis MVP
+# Local Music Analysis 1.0.0
 
 > MP3·WAV를 보컬·드럼 등 6개 스템으로 분리하고 BPM·키·코드를 분석합니다. DAW형 화면에서 스템을 재생하고 편집용 파일로 내보내는 로컬 우선 음악 분석 도구입니다.
 
@@ -30,9 +30,9 @@
 
 ### 요구 사항
 
-- macOS, Linux 또는 Windows 환경
-- Python 3.11 (`start.command` 사용 시)
-- Node.js 20 이상 및 npm
+- Apple Silicon macOS와 Chrome에서 로컬 실행을 검증했습니다. 1.0.0의 Windows·Linux 동작은 미검증입니다.
+- Python 3.11과 npm
+- 빌드에는 Node.js 20 이상, MIDI 테스트에는 22.6 이상이 필요합니다. Node.js 24를 권장합니다.
 - `ffmpeg` (libmp3lame 포함) — MP3 변환, 오디오 믹스, FLAC·M4A 내보내기에 사용
 
 ### 전체 기능 시연 (macOS)
@@ -67,11 +67,11 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 # 터미널 2 — Frontend
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev -- --host localhost --strictPort
 ```
 
-브라우저에서 [http://localhost:8282](http://localhost:8282)을 엽니다. 개발 서버는 `/api` 요청을 `http://localhost:8000`으로 전달합니다.
+[http://localhost:8282](http://localhost:8282)를 엽니다. 기존 브라우저 프로젝트를 다시 열 때도 같은 주소를 사용하세요. 개발 서버는 `/api` 요청을 `http://127.0.0.1:8000`으로 전달합니다.
 
 ### 권장 분석 도구 설치
 
@@ -471,6 +471,8 @@ MLX의 스템 전용 작업은 2.81초, 재사용한 스템 전용 API 요청은
 | `MUSIC_BACKEND` | `auto` | 로컬 실행 모드. `auto`, `hybrid`, `python` |
 | `MUSIC_JOB_WORKERS` | `1` | Go 백엔드에서 동시에 실행하는 작업 수 |
 | `MUSIC_MAX_PENDING_JOBS` | `8` | 실행 중인 작업을 포함한 최대 대기열 크기 |
+| `MUSIC_FRONTEND_DIR` | 미지정 | 같은 주소에서 UI를 제공할 때 빌드한 `frontend/dist`의 절대 경로 |
+| `VITE_API_BASE` | 빈 값 | API 서버를 분리할 때 사용하는 프런트엔드 빌드 변수. 주소 끝에 슬래시와 `/api`를 넣지 않습니다. |
 | `MUSIC_APP_DATA_DIR` | `backend/storage` | 업로드 파일과 작업 결과를 저장할 디렉터리입니다.                                                                           |
 | `CORS_ORIGINS`       | localhost만 허용  | 쉼표로 구분한 배포 프론트엔드 origin입니다. 예: `https://your-frontend.example.com`.                                             |
 
@@ -498,6 +500,25 @@ uvicorn app.main:app --reload --port 8000
 | `DELETE` | `/api/jobs/{job_id}`                     | 작업 결과와 업로드 원본 삭제                             |
 
 ## 배포
+
+### 로컬 빌드 실행
+
+FFmpeg와 Python 의존성을 설치한 뒤 전체 저장소 최상위에서 실행하세요. 같은 주소에서 API를 사용하려면 `VITE_API_BASE`를 비워 두세요.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+export MUSIC_FRONTEND_DIR="$PWD/frontend/dist"
+export MUSIC_APP_DATA_DIR="${MUSIC_APP_DATA_DIR:-$PWD/backend/storage}"
+cd backend
+.venv311/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+[앱](http://127.0.0.1:8000)과 [서버 상태](http://127.0.0.1:8000/api/health)를 열어 FFmpeg와 분리 설정을 확인하고 짧은 파일로 모델 동작을 검증하세요. 브라우저는 주소별로 프로젝트를 구분합니다. 데이터 폴더 하나에는 백엔드 한 개만 연결하고 업데이트 전 폴더를 백업하세요. 브라우저 사이트 데이터를 유지하고 중요한 MIDI 편집본은 따로 내려받으세요.
+
+`frontend/dist` 전체를 배포하세요. 빌드가 저장소 최상위에서 복사한 `LICENSE`와 `TERMS.md`, 의존성 고지 `third-party-notices.txt`, 악보 고지 `notation-notices.txt`, 선택 설치한 샘플 폴더와 고지를 유지하세요. 오디오 원본·가중치·인증 정보·서버 저장소는 정적 배포 폴더 밖에 두고 `VITE_*`에는 공개 가능한 설정만 넣으세요.
+
+### 프런트엔드와 API 분리 배포
 
 예시 배포 구성은 프론트엔드를 원하는 정적 호스팅 서비스에, 오디오 처리 백엔드를 Render Docker Web Service에 두는 방식입니다.
 
@@ -547,7 +568,7 @@ render.yaml                 # Render 배포 설정
 - 기본 구성은 외부 유료 음악 분석 API를 호출하지 않습니다.
 - 로컬 실행 시 업로드 파일과 결과는 내 컴퓨터의 저장소에 보관됩니다.
 - 배포 서버에서는 업로드 파일과 생성물이 서버의 persistent disk에 저장됩니다. 타인의 음악을 업로드하거나 공유할 때는 저작권과 서비스 정책을 지켜야 합니다.
-- 이 프로젝트는 MVP입니다. 공개 서비스에 적용하려면 인증, 접근 제어, 업로드 제한, 악성 파일 검사, 백그라운드 작업 처리와 모니터링을 별도로 구성하세요.
+- 이 버전은 로컬 사용을 기준으로 준비했습니다. 공개 서비스에 적용하려면 인증, 접근 제어, 업로드 제한, 악성 파일 검사, 백그라운드 작업 처리와 모니터링을 별도로 구성하세요.
 
 ## 라이선스
 
