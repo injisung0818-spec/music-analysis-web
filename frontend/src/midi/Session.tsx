@@ -89,15 +89,16 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   const [position, setPosition] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
   const player = useRef<Player>();
-  const {phase, ticket} = useContext(PluginCatalog);
+  const catalog = useContext(PluginCatalog);
+  const {phase,items,ticket} = catalog;
   const [states, setStates] = useState<Record<string, RouteState>>({});
   useEffect(() => {
-    if (phase === "offline") player.current?.disconnectPlugins();
-  }, [phase]);
+    player.current?.reconcilePlugins(catalog);
+  }, [phase,items]);
   function togglePlugin(track:Track) {
     const status = states[track.id]?.phase;
     if (status === "active" || status === "loading") player.current?.disablePlugin(track.id);
-    else if (ticket) player.current?.enablePlugin(track, ticket, state =>
+    else if (ticket && items.some(item=>item.cid===track.plugin?.cid)) player.current?.enablePlugin(track, ticket, state =>
       setStates(prev => ({...prev, [track.id]:state})));
   }
   const [effectId,showEffects] = useState("");

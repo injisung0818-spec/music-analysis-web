@@ -1,3 +1,4 @@
+import { shouldReleasePlugin, type Catalog } from "./plugins";
 import { sameTimeline, TrackMixer, TrackStrip } from "./effectGraph";
 import { drumPhrase, type DrumBar } from "./drumSteps";
 import { beatAt } from "./tempo";
@@ -364,8 +365,10 @@ export class Player {
     }
   }
 
-  disconnectPlugins() {
-    for (const id of this.plugins.keys()) this.disablePlugin(id, true);
+  reconcilePlugins(catalog:Catalog) {
+    for (const [id,{route}] of this.plugins) {
+      if (shouldReleasePlugin(route.state.cid,catalog)) this.disablePlugin(id);
+    }
   }
 
   private get lead() {

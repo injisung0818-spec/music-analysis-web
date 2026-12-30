@@ -42,3 +42,17 @@ export function receive(state: Catalog, expected: number, event: Record<string, 
     default: throw Error();
   }
 }
+
+// Names can change or collide. A scan can restore a reference only by class ID.
+export function pluginMatch(saved:Plugin, catalog:Catalog) {
+  if (catalog.phase!=="complete") return {status:"unchecked"} as const;
+  const item = catalog.items.find(p=>p.cid===saved.cid);
+  if (item) return {status:item.name===saved.name ? "found" : "renamed",item} as const;
+  if (catalog.failures.length) return {status:"unchecked"} as const;
+  return {status:"missing",sameName:catalog.items.some(p=>p.name===saved.name)} as const;
+}
+
+export function shouldReleasePlugin(cid:string, catalog:Catalog) {
+  return catalog.phase==="offline" ||
+    (catalog.phase==="complete" && !catalog.items.some(p=>p.cid===cid));
+}

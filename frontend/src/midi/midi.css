@@ -187,3 +187,7 @@
 .msReference [role=alert] {color:#ffd3b5}
 .msReference > :last-child {margin-left:auto}
 .midiStudio .msReference button {height:26px;font-size:12px}
+.msTrackControls .msPluginHelp {display:grid;gap:3px;padding:4px 6px;background:#171c23;border-radius:5px}
+.msTrackControls .msPluginHelp span {font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.msPluginHelp span:first-child {color:var(--aqua)}
+.msPluginHelp button {justify-self:start}

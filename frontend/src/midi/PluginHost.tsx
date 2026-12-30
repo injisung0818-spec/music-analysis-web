@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Plug, X } from "lucide-react";
-import { offline, receive, type Catalog, type Plugin } from "./plugins";
+import { offline, pluginMatch, receive, type Catalog, type Plugin } from "./plugins";
 import type { Track } from "./model";
 
 import type { RouteState, Ticket } from "./pluginRoute";
 
-export const PluginCatalog = createContext<Catalog & {ticket?:Ticket}>(offline);
+export const PluginCatalog = createContext<Catalog & {ticket?:Ticket; recover?:()=>void}>(offline);
 export const PluginPlayback = createContext<{
   states:Record<string, RouteState>; toggle:(track:Track)=>void;
 }>({states:{}, toggle:()=>{}});
@@ -144,14 +144,19 @@ export function usePluginHost() {
     });
     conn.socket.send(JSON.stringify({v:1, id, session:conn.token, type:"ticket", cid, rate}));
   });
-  return {catalog:{...catalog, ticket:catalog.phase === "complete" && current.current?.pcm ? ticket : undefined}, controls};
+  function recover() {
+    if (!connected) dialog.current?.showModal();
+    else if (!scanning) command("scan");
+  }
+  return {catalog:{...catalog, recover, ticket:catalog.phase === "complete" && current.current?.pcm ? ticket : undefined}, controls};
 }
 
 export function PluginChoice({track, disabled, choose}: {
   track: Track; disabled: boolean; choose: (plugin?: Plugin) => void;
 }) {
   const {states, toggle} = useContext(PluginPlayback);
-  const {items, phase, ticket} = useContext(PluginCatalog);
+  const catalog = useContext(PluginCatalog);
+  const {items, phase, ticket, recover} = catalog;
   const selected = track.plugin;
   const state = selected && states[track.id]?.cid === selected.cid ? states[track.id] : undefined;
   const active = state?.phase === "active";
@@ -159,21 +164,44 @@ export function PluginChoice({track, disabled, choose}: {
   const label = enabled ? "비활성화" : "활성화";
   const bends = selected && (track.events.some(e => e.event.type === "pitchBend") ||
     track.notes.some(note => note.bends.length));
-  const unavailable = selected && !items.some(item => item.cid === selected.cid);
-  const reason = phase === "complete" ? "누락" : phase === "offline" ? "연결 끊김" : "미확인";
-  return <div className="msPlugin">
+  const match = selected && pluginMatch(selected,catalog);
+  const unavailable = match?.status==="missing" || match?.status==="unchecked";
+  const connected = phase==="ready" || phase==="complete";
+  const lookup = phase==="scanning" ? "검색 중" : connected ? "재검색" : "관리자 열기";
+  const reason = match?.status==="missing" ? "누락" : "미확인";
+  const guidance = match?.status==="missing" ?
+    (match.sameName ? "이름은 같지만 ID가 다릅니다. 직접 선택하거나 설치 후 재검색하세요." :
+      "악기를 설치한 뒤 재검색하거나 다른 악기를 선택하세요.") :
+    match?.status==="unchecked" ?
+    (phase==="scanning" ? "검색 결과를 기다리는 중입니다." : !connected ? "관리자 연결 후 검색하세요." :
+      catalog.failures.length ? "검색 오류를 확인하고 재검색하세요." : "설치한 악기를 검색하세요.") :
+    match?.status==="renamed" ? "같은 ID의 새 이름 · "+match.item.name :
+    state?.phase==="failed" ? "연결 실패 · 다시 활성화하세요." :
+    !ticket ? "재생 가능한 관리자에 연결하세요." :
+    !enabled && !bends ? "검색됨 · 활성화하면 악기로 재생됩니다." : "";
+  return <>
+  <div className="msPlugin">
     <select aria-label={track.name+" 가상악기"} value={selected?.cid ?? ""}
       disabled={disabled || (!selected && !items.length)}
       title={selected ? selected.name+" · "+selected.cid : "가상악기 관리자에서 먼저 검색하세요."}
       onChange={e => choose(items.find(item => item.cid === e.target.value))}>
       <option value="">가상악기 없음</option>
-      {unavailable && <option value={selected.cid} disabled>{reason} · {selected.name}</option>}
+      {selected && unavailable && <option value={selected.cid} disabled>{reason} · {selected.name}</option>}
       {items.map(item => <option key={item.cid} value={item.cid}>{item.name} · {item.cid}</option>)}
     </select>
     <span title={active ? `악기 지연 ${state.latency} 프레임 · 누락 ${state.gaps}/${state.total} 블록` : undefined}>
-      {bends ? "피치 벤드 · 기본" : active ? "VST3 출력" : enabled ? "준비 중 · 기본" : state?.phase === "failed" ? "오류 · 기본 음색" : "기본 음색"}
+      {bends ? "피치 벤드 · 기본" : active ? "VST3 출력" : enabled ? "준비 중 · 기본" : "기본 음색"}
     </span>
     {selected && <button disabled={disabled || (!enabled && (!ticket || unavailable || !!bends))}
       aria-label={track.name+" 가상악기 "+label} onClick={() => toggle(track)}>{label}</button>}
-  </div>;
+  </div>
+  {selected && <div className="msPluginHelp">
+    <span title={selected.name+" · "+selected.cid}>
+      {unavailable ? reason : active ? "연결됨" : "설치 확인"} · {selected.name} · {selected.cid.slice(0,8)}
+    </span>
+    {guidance && <span>{guidance}</span>}
+    {unavailable && !disabled && <button disabled={phase==="scanning" || phase==="connecting"}
+      aria-label={track.name+" "+lookup} onClick={recover}>{lookup}</button>}
+  </div>}
+  </>;
 }
