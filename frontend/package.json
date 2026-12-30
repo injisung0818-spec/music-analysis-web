@@ -1,6 +1,6 @@
 {
   "name": "local-music-analysis-ui",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "test:midi": "node --experimental-strip-types --test tests/midi.test.mjs tests/chords.test.mjs tests/accompaniment.test.mjs tests/notation.test.mjs tests/scoreExport.test.mjs tests/tempo.test.mjs tests/drumSteps.test.mjs tests/effects.test.mjs tests/project.test.mjs tests/resources.test.mjs",
     "prebuild": "node scripts/midi-samples.mjs",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/release-notices.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {

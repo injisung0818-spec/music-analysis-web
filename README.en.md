@@ -1,8 +1,8 @@
-# Local Music Analysis MVP
+# Local Music Analysis 1.0.0
 
 [한국어](README.md) | **English** | [Terms of Use](TERMS.md#english)
 
-[Run locally](#run-locally) · [Architecture](#architecture) · [Benchmarks](#performance-validation)
+[1.0.0 release notes](docs/releases/1.0.0.en.md) · [Run locally](#run-locally) · [Architecture](#architecture) · [Benchmarks](#performance-validation)
 
 ## Overview
 
@@ -28,9 +28,9 @@ The project includes a React multitrack player, a Go job queue and cache, a Pyth
 
 ### Requirements
 
-- macOS, Linux, or Windows
-- Python 3.11 when using `start.command`
-- Node.js 20 or later and npm
+- Verified locally on Apple Silicon macOS with Chrome. Windows and Linux have not been validated for 1.0.0.
+- Python 3.11 and npm
+- Node.js 20+ for builds, 22.6+ for MIDI tests. Node.js 24 is recommended.
 - FFmpeg with libmp3lame for MP3 conversion, audio mixing, and FLAC/M4A export
 
 ### Full demo on macOS
@@ -65,11 +65,11 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 # Terminal 2 — Frontend
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev -- --host localhost --strictPort
 ```
 
-Open [http://localhost:8282](http://localhost:8282). The development server proxies `/api` requests to `http://localhost:8000`.
+Open [http://localhost:8282](http://localhost:8282). Reuse the same address to access existing browser projects. The development server proxies `/api` requests to `http://127.0.0.1:8000`.
 
 ### Recommended analysis tools
 
@@ -450,6 +450,8 @@ See [backend benchmark](backend/README.md#hybrid-release-validation) for the ini
 | `MUSIC_BACKEND` | `auto` | Local mode: `auto`, `hybrid`, or `python`. |
 | `MUSIC_JOB_WORKERS` | `1` | Concurrent jobs in the Go backend. |
 | `MUSIC_MAX_PENDING_JOBS` | `8` | Maximum queue size, including running jobs. |
+| `MUSIC_FRONTEND_DIR` | unset | Absolute path to the built `frontend/dist` for same-origin serving. |
+| `VITE_API_BASE` | empty | Frontend build setting for a separate API origin. Omit the trailing slash and `/api`. |
 | `MUSIC_APP_DATA_DIR` | `backend/storage` | Directory for uploads and job results. |
 | `CORS_ORIGINS` | Localhost only | Comma-separated deployed frontend origins, e.g. `https://your-frontend.example.com`. |
 
@@ -477,6 +479,25 @@ uvicorn app.main:app --reload --port 8000
 | `DELETE` | `/api/jobs/{job_id}` | Delete job results and uploaded source |
 
 ## Deployment
+
+### Serve the local build
+
+Run these commands from the full repository root with FFmpeg and the Python dependencies installed. Leave `VITE_API_BASE` unset for same-origin requests.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+export MUSIC_FRONTEND_DIR="$PWD/frontend/dist"
+export MUSIC_APP_DATA_DIR="${MUSIC_APP_DATA_DIR:-$PWD/backend/storage}"
+cd backend
+.venv311/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [the app](http://127.0.0.1:8000) and check [API health](http://127.0.0.1:8000/api/health). Verify FFmpeg and the separation settings, then process a short test file to check the model. The browser keeps separate projects for each origin. Use one backend per data directory and back up the directory before upgrading. Keep browser site data and export important MIDI edits separately.
+
+Deploy all of `frontend/dist`, including `LICENSE`, `TERMS.md`, `third-party-notices.txt`, `notation-notices.txt` and the optional sample directory with its notice. The build reads the root license and terms. Keep audio, weights, credentials and server storage outside the static directory. Only public configuration belongs in `VITE_*`.
+
+### Separate hosting
 
 The example deployment uses any static frontend hosting service and a Render Docker Web Service for audio processing.
 
@@ -526,7 +547,7 @@ The frontend uses React 18, TypeScript, Vite, and Tailwind CSS v4. Tailwind buil
 - The default configuration does not call external paid music-analysis APIs.
 - In local mode, uploaded files and results stay in storage on the computer running the server.
 - In deployment, uploads and generated files are stored on the server's persistent disk. Follow copyright and service rules when uploading or sharing other people's music.
-- This is an MVP. A public service needs its own authentication, access control, upload limits, malicious-file checks, background job handling, and monitoring.
+- This release targets local use. A public service needs its own authentication, access control, upload limits, malicious-file checks, background job handling, and monitoring.
 
 ## License
 

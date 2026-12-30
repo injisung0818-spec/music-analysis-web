@@ -73,7 +73,7 @@ assert set(model.sources) == {"vocals", "drums", "bass", "guitar", "piano", "oth
 PY_CHECK
 }
 
-echo "Local Music Analysis MVP"
+echo "Local Music Analysis 1.0.0"
 echo "Project: $ROOT_DIR"
 echo ""
 

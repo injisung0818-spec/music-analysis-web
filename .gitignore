@@ -31,3 +31,23 @@ backend/.hybrid-bin/
 *.pt
 *.pth
 *.tflite
+
+# Local credentials and private keys
+!/.env.example
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+.netrc
+
+# Additional local recordings and model formats
+*.aac
+*.aiff
+*.ogg
+*.opus
+*.midi
+*.ckpt
+*.mlmodel
