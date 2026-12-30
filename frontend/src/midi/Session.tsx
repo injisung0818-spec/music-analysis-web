@@ -339,11 +339,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
       const k = e.code;
       const control = e.target as HTMLElement;
       if (control.closest(".msTempo")) return;
-      const rangeHistory = control.matches("input[type=range]") && mod && (k === "KeyZ" || k === "KeyY");
+      const historyKey = mod && (k === "KeyZ" || k === "KeyY");
+      const rangeHistory = control.matches("input[type=range]") && historyKey;
       if (control.matches("input,select,textarea") && !rangeHistory) return;
       if (k === "Space" && (e.target as HTMLElement).closest("button,a")) return;
       if (drums && k!=="Space" && !(mod && ["KeyS","KeyZ","KeyY"].includes(k))) return;
-      if (staff && k !== "Space" && !(mod && k === "KeyS")) return;
+      if (staff && k !== "Space" && !(mod && k === "KeyS") && !(effectTrack && historyKey)) return;
       if (k === "Space") toggle();
       else if (k === "Delete" || k === "Backspace") erase();
       else if (mod && k === "KeyZ") travel(!e.shiftKey);
@@ -361,6 +362,10 @@ export function Session({generation, input, inputMenu, project, initialTime, men
   });
   const btn = (label: string, icon: ReactNode, run: () => void, disabled = false, active?: boolean) =>
     <button title={label} aria-label={label} disabled={disabled} aria-pressed={active} onClick={run}>{icon}</button>;
+  const historyButtons = <>
+    {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
+    {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+  </>;
   const version = (original: boolean) => {
     const tracks = (original ? project.original : edit).tracks;
     if (!tracks.some(t => t.id === target)) {
@@ -449,12 +454,12 @@ export function Session({generation, input, inputMenu, project, initialTime, men
               <select value={grid} disabled={recording} aria-label="스텝 격자" onChange={e=>setGrid(e.target.value)}>
                 {Object.keys(grids).map(g=><option key={g}>{g}</option>)}
               </select>
-              {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
-              {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+              {historyButtons}
             </> : staff ? <>
               <select aria-label="악보 트랙" value={staffTrack?.id ?? ""} onChange={e=>chooseTrack(e.target.value)}>
                 {score.tracks.map((t,i)=><option key={t.id} value={t.id}>{i+1}. {t.name}</option>)}
               </select>
+              {effectTrack && historyButtons}
               <span>트랙별 악보 · 재생은 믹서 설정을 따릅니다.</span>
             </> : <>
             <h2 className="msRollTitle" title={focusedTrack?.name}>{focusedTrack?.name ?? "전체 합주"}</h2>
@@ -470,8 +475,7 @@ export function Session({generation, input, inputMenu, project, initialTime, men
               {Object.keys(grids).map(g => <option key={g}>{g}</option>)}
             </select>
             <i/>
-            {btn("실행 취소", <Undo2/>, () => travel(true), readonly || !past.length)}
-            {btn("다시 실행", <Redo2/>, () => travel(false), readonly || !future.length)}
+            {historyButtons}
             {btn("복사", <Copy/>, () => copy(selected), !selected.length)}
             {btn("재생 위치에 붙여넣기", <ClipboardPaste/>, paste, readonly || !clipboard.length)}
             {btn("삭제", <Trash2/>, erase, readonly || !selected.length)}
